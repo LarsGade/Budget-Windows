@@ -189,6 +189,8 @@ class BudgetApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(APP_TITLE)
+        self._empty_icon = tk.PhotoImage(width=1, height=1)
+        self.iconphoto(True, self._empty_icon)
         self.geometry("980x620")
         self.minsize(860, 520)
 
@@ -236,15 +238,8 @@ class BudgetApp(tk.Tk):
         ttk.Button(btns, text="Rediger post", command=self.edit_item).pack(side="left", padx=(0, 8))
         ttk.Button(btns, text="Slet post", command=self.delete_item).pack(side="left")
 
-        self.reminder_label = tk.Label(
-            btns,
-            text="",
-            bg="#92e18a",
-            fg="#003b00",
-            padx=10,
-            pady=5,
-            font=("Segoe UI", 9, "bold"),
-        )
+        self.reminder_frame = ttk.Frame(btns)
+        self.reminder_frame.pack(side="right", anchor="ne")
 
         table_frame = ttk.Frame(self.root_frame)
         table_frame.pack(fill="both", expand=True)
@@ -339,6 +334,22 @@ class BudgetApp(tk.Tk):
                 self.tree.selection_remove(self.tree.selection())
             return
 
+        keep_selection_classes = {
+            "TButton",
+            "Button",
+            "TEntry",
+            "Entry",
+            "TCombobox",
+            "Combobox",
+            "TSpinbox",
+            "Spinbox",
+            "TScrollbar",
+            "Scrollbar",
+            "Menu",
+        }
+        if widget.winfo_class() in keep_selection_classes:
+            return
+
         parent = widget
         while parent is not None:
             if parent is self.tree:
@@ -347,9 +358,9 @@ class BudgetApp(tk.Tk):
 
         self.tree.selection_remove(self.tree.selection())
 
-    def _expiry_reminder_text(self):
+    def _expiry_upcoming(self):
         if EXPIRY_COLUMN not in self.columns:
-            return ""
+            return []
 
         today = date.today()
         upcoming = []
@@ -361,13 +372,8 @@ class BudgetApp(tk.Tk):
             if 0 <= days_left <= 5:
                 upcoming.append((days_left, item.get("Post", "Post"), parsed))
 
-        if not upcoming:
-            return ""
-
         upcoming.sort(key=lambda t: (t[0], t[1].lower()))
-        days_left, post_name, exp_date = upcoming[0]
-        day_text = "i dag" if days_left == 0 else f"om {days_left} dage"
-        return f"Reminder: '{post_name}' udløber {day_text} ({exp_date.strftime('%d-%m-%Y')})"
+        return upcoming
 
     def _refresh_table(self):
         self.tree.delete(*self.tree.get_children())
@@ -390,12 +396,23 @@ class BudgetApp(tk.Tk):
 
         self.total_label.config(text=f"I alt: {self._format_dkk(str(total))}")
 
-        reminder = self._expiry_reminder_text()
-        if reminder:
-            self.reminder_label.config(text=reminder)
-            self.reminder_label.pack(side="right")
-        else:
-            self.reminder_label.pack_forget()
+        for child in self.reminder_frame.winfo_children():
+            child.destroy()
+
+        for days_left, post_name, exp_date in self._expiry_upcoming():
+            day_text = "i dag" if days_left == 0 else f"om {days_left} dage"
+            reminder_text = f"Reminder: '{post_name}' udløber {day_text} ({exp_date.strftime('%d-%m-%Y')})"
+            label = tk.Label(
+                self.reminder_frame,
+                text=reminder_text,
+                bg="#92e18a",
+                fg="#003b00",
+                padx=10,
+                pady=5,
+                font=("Segoe UI", 9, "bold"),
+                anchor="e",
+            )
+            label.pack(side="top", anchor="e", pady=(0, 4))
 
         self._save_local_data()
 

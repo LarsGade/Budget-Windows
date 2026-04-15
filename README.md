@@ -14,7 +14,7 @@ En simpel budget-app i klassisk desktop-stil med:
 - Scrollbar vises kun når der er flere poster end visningspladsen
 - Markering af linje fjernes når du klikker udenfor tabellen
 - Under **Indstillinger** kan du tilføje kolonnen **Udløber** med datovælger
-- Grøn reminder vises ved siden af **Slet post** når en post udløber indenfor 5 dage
+- Grønne reminder-bokse vises ved siden af **Slet post** for alle poster der udløber indenfor 5 dage (sorteret efter nærmeste udløb)
 - Import/eksport af budget i JSON eller CSV
 - Lokal autosave i `budget_data.json`
 
