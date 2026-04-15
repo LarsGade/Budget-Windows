@@ -4,8 +4,10 @@ En simpel budget-app i klassisk desktop-stil med:
 
 - Kolonner: **Post**, **Udbyder**, **Metode**, **Beløb**
 - Metode-valg: **Mastercard**, **Betalingsservice**, **PayPal**, **Bankoverførsel**
+- Metode-valg inkluderer også **Andet**, hvor du selv kan skrive en metode
 - Tilføj, rediger og slet poster
 - Automatisk **alfabetisk sortering** på `Post`
+- Klik på kolonneoverskrifter for at sortere stigende/faldende efter den kolonne
 - Beløb vises i danske kroner uden decimaler (fx `1.250 kr`)
 - Stor **I alt**-visning nederst
 - Tilføj egne ekstra kolonner via **Indstillinger**

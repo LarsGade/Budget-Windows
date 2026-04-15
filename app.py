@@ -9,6 +9,7 @@ APP_TITLE = "Budget"
 DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
 EXPIRY_COLUMN = "Udløber"
 METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
+CUSTOM_METHOD_LABEL = "Andet"
 DATA_FILE = Path("budget_data.json")
 ICON_FILE = Path("app.ico")
 BOLD_TRANS = str.maketrans(
@@ -107,6 +108,9 @@ class BudgetItemDialog(tk.Toplevel):
         self.result = None
         self.entries = {}
         self.entry_vars = {}
+        self.method_choice_var = tk.StringVar()
+        self.method_other_var = tk.StringVar()
+        self.method_other_entry = None
 
         frm = ttk.Frame(self, padding=12)
         frm.grid(sticky="nsew")
@@ -117,9 +121,33 @@ class BudgetItemDialog(tk.Toplevel):
             ttk.Label(frm, text=col + ":").grid(row=i, column=0, sticky="w", pady=4)
 
             if col == "Metode":
-                widget = ttk.Combobox(frm, values=METHOD_OPTIONS, state="readonly", width=28)
-                widget.set(values.get(col, METHOD_OPTIONS[0]))
-                widget.grid(row=i, column=1, sticky="ew", pady=4)
+                method_frame = ttk.Frame(frm)
+                method_frame.grid(row=i, column=1, sticky="ew", pady=4)
+
+                method_value = values.get(col, METHOD_OPTIONS[0]).strip()
+                if method_value in METHOD_OPTIONS:
+                    self.method_choice_var.set(method_value)
+                    self.method_other_var.set("")
+                else:
+                    self.method_choice_var.set(CUSTOM_METHOD_LABEL)
+                    self.method_other_var.set(method_value)
+
+                widget = ttk.Combobox(
+                    method_frame,
+                    values=[*METHOD_OPTIONS, CUSTOM_METHOD_LABEL],
+                    state="readonly",
+                    width=18,
+                    textvariable=self.method_choice_var,
+                )
+                widget.pack(side="left", padx=(0, 6))
+                self.method_other_entry = ttk.Entry(
+                    method_frame,
+                    width=12,
+                    textvariable=self.method_other_var,
+                )
+                self.method_other_entry.pack(side="left")
+                widget.bind("<<ComboboxSelected>>", self._on_method_choice_changed)
+                self._on_method_choice_changed()
             elif col == EXPIRY_COLUMN:
                 expiry_var = tk.StringVar(value=values.get(col, ""))
                 expiry_frame = ttk.Frame(frm)
@@ -179,7 +207,16 @@ class BudgetItemDialog(tk.Toplevel):
 
         values["Beløb"] = str(int(amount_str))
 
-        if values.get("Metode") not in METHOD_OPTIONS:
+        selected_method = self.method_choice_var.get().strip()
+        custom_method = self.method_other_var.get().strip()
+        if selected_method == CUSTOM_METHOD_LABEL:
+            if not custom_method:
+                messagebox.showerror("Fejl", "Skriv en metode, når du vælger 'Andet'.", parent=self)
+                return
+            values["Metode"] = custom_method
+        elif selected_method in METHOD_OPTIONS:
+            values["Metode"] = selected_method
+        else:
             messagebox.showerror("Fejl", "Vælg en gyldig metode.", parent=self)
             return
 
@@ -201,6 +238,16 @@ class BudgetItemDialog(tk.Toplevel):
         if dlg.result is not None:
             variable.set(dlg.result)
 
+    def _on_method_choice_changed(self, _event=None):
+        if self.method_other_entry is None:
+            return
+        if self.method_choice_var.get() == CUSTOM_METHOD_LABEL:
+            self.method_other_entry.state(["!disabled"])
+            self.method_other_entry.focus_set()
+        else:
+            self.method_other_entry.state(["disabled"])
+            self.method_other_var.set("")
+
 
 class BudgetApp(tk.Tk):
     def __init__(self):
@@ -217,6 +264,8 @@ class BudgetApp(tk.Tk):
         self.style = ttk.Style(self)
         self.indstillinger_menu = None
         self.scrollbar = None
+        self.sort_column = "Post"
+        self.sort_reverse = False
 
         self._create_menu()
         self._build_ui()
@@ -268,8 +317,7 @@ class BudgetApp(tk.Tk):
         self.scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=self._on_tree_scroll)
 
-        for col in self.columns:
-            self.tree.heading(col, text=col)
+        self._configure_tree_headings()
 
         self._apply_column_sizes()
 
@@ -442,7 +490,7 @@ class BudgetApp(tk.Tk):
 
     def _refresh_table(self):
         self.tree.delete(*self.tree.get_children())
-        self.items.sort(key=lambda x: x.get("Post", "").lower())
+        self._sort_items()
 
         total = 0
         for i, item in enumerate(self.items):
@@ -485,10 +533,49 @@ class BudgetApp(tk.Tk):
 
     def _rebuild_columns(self):
         self.tree["columns"] = self.columns
-        for col in self.columns:
-            self.tree.heading(col, text=col)
+        if self.sort_column not in self.columns:
+            self.sort_column = "Post" if "Post" in self.columns else (self.columns[0] if self.columns else "")
+            self.sort_reverse = False
+        self._configure_tree_headings()
         self._apply_column_sizes()
         self._refresh_table()
+
+    def _configure_tree_headings(self):
+        for col in self.columns:
+            arrow = ""
+            if col == self.sort_column:
+                arrow = " ↓" if self.sort_reverse else " ↑"
+            self.tree.heading(
+                col,
+                text=f"{col}{arrow}",
+                command=lambda c=col: self._on_heading_click(c),
+            )
+
+    def _on_heading_click(self, col):
+        if col == self.sort_column:
+            self.sort_reverse = not self.sort_reverse
+        else:
+            self.sort_column = col
+            self.sort_reverse = False
+        self._configure_tree_headings()
+        self._refresh_table()
+
+    def _sort_items(self):
+        sort_col = self.sort_column if self.sort_column in self.columns else "Post"
+
+        def sort_key(row):
+            value = row.get(sort_col, "")
+            if sort_col == "Beløb":
+                try:
+                    return int(str(value).replace(".", "").replace(" ", ""))
+                except ValueError:
+                    return 0
+            if sort_col == EXPIRY_COLUMN:
+                parsed = DatePickerDialog._parse_date(str(value).strip())
+                return parsed or date.max
+            return str(value).lower()
+
+        self.items.sort(key=sort_key, reverse=self.sort_reverse)
 
     @staticmethod
     def _format_dkk(amount_str):
@@ -639,7 +726,7 @@ class BudgetApp(tk.Tk):
                 fixed = {col: str(row.get(col, "")).strip() for col in self.columns}
                 amount = fixed.get("Beløb", "0").replace(".", "").replace(" ", "")
                 fixed["Beløb"] = str(int(amount or "0"))
-                if fixed.get("Metode") not in METHOD_OPTIONS:
+                if not fixed.get("Metode"):
                     fixed["Metode"] = METHOD_OPTIONS[0]
                 if EXPIRY_COLUMN in fixed and fixed[EXPIRY_COLUMN] and DatePickerDialog._parse_date(fixed[EXPIRY_COLUMN]) is None:
                     fixed[EXPIRY_COLUMN] = ""
