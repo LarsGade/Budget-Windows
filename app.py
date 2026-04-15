@@ -10,6 +10,10 @@ DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
 EXPIRY_COLUMN = "Udløber"
 METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
 DATA_FILE = Path("budget_data.json")
+BOLD_TRANS = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+    "𝗔𝗕𝗖𝗗𝗘𝗙𝗚𝗛𝗜𝗝𝗞𝗟𝗠𝗡𝗢𝗣𝗤𝗥𝗦𝗧𝗨𝗩𝗪𝗫𝗬𝗭𝗮𝗯𝗰𝗱𝗲𝗳𝗴𝗵𝗶𝗷𝗸𝗹𝗺𝗻𝗼𝗽𝗾𝗿𝘀𝘁𝘂𝘃𝘄𝘅𝘺𝘇𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵",
+)
 
 
 class DatePickerDialog(tk.Toplevel):
@@ -309,8 +313,8 @@ class BudgetApp(tk.Tk):
         self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
         self.style.configure("Treeview.Heading", background=heading_bg, foreground=fg)
 
-        self.tree.tag_configure("oddrow", background=odd, foreground=fg, font=("Segoe UI", 9, "bold"))
-        self.tree.tag_configure("evenrow", background=even, foreground=fg, font=("Segoe UI", 9, "bold"))
+        self.tree.tag_configure("oddrow", background=odd, foreground=fg, font=("Segoe UI", 9))
+        self.tree.tag_configure("evenrow", background=even, foreground=fg, font=("Segoe UI", 9))
 
         if self.indstillinger_menu is not None:
             self.indstillinger_menu.configure(background=menu_bg, foreground=menu_fg)
@@ -392,10 +396,12 @@ class BudgetApp(tk.Tk):
                 value = item.get(col, "")
                 if col == "Beløb":
                     value = self._format_dkk(value)
+                elif col == "Post":
+                    value = self._format_post_bold(value)
                 row_values.append(value)
 
             tag = "evenrow" if i % 2 else "oddrow"
-            self.tree.insert("", "end", values=row_values, tags=(tag,))
+            self.tree.insert("", "end", iid=str(i), values=row_values, tags=(tag,))
 
         self.total_label.config(text=f"I alt: {self._format_dkk(str(total))}")
 
@@ -434,6 +440,10 @@ class BudgetApp(tk.Tk):
             amount = 0
         return f"{amount:,}".replace(",", ".") + " kr."
 
+    @staticmethod
+    def _format_post_bold(text):
+        return str(text).translate(BOLD_TRANS)
+
     def add_item(self):
         dlg = BudgetItemDialog(self, self.columns)
         self.wait_window(dlg)
@@ -445,16 +455,13 @@ class BudgetApp(tk.Tk):
         selected = self.tree.selection()
         if not selected:
             return None
-
-        row_values = self.tree.item(selected[0], "values")
-        if not row_values:
+        try:
+            idx = int(selected[0])
+        except (TypeError, ValueError):
             return None
-
-        post_name = row_values[0]
-        for idx, item in enumerate(self.items):
-            if item.get("Post") == post_name:
-                return idx
-        return None
+        if idx < 0 or idx >= len(self.items):
+            return None
+        return idx
 
     def edit_item(self):
         idx = self._selected_index()
