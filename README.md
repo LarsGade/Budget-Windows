@@ -11,6 +11,10 @@ En simpel budget-app i klassisk desktop-stil med:
 - Tilføj egne ekstra kolonner via **Indstillinger**
 - Hver anden linje i tabellen er lysegrå for bedre overblik
 - Dark mode kan slås til/fra i **Indstillinger**
+- Scrollbar vises kun når der er flere poster end visningspladsen
+- Markering af linje fjernes når du klikker udenfor tabellen
+- Under **Indstillinger** kan du tilføje kolonnen **Udløber** med datovælger
+- Grøn reminder vises ved siden af **Slet post** når en post udløber indenfor 5 dage
 - Import/eksport af budget i JSON eller CSV
 - Lokal autosave i `budget_data.json`
 

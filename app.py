@@ -1,13 +1,82 @@
 import csv
 import json
 import tkinter as tk
+from datetime import date, datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 APP_TITLE = "Budget App"
 DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
+EXPIRY_COLUMN = "Udløber"
 METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
 DATA_FILE = Path("budget_data.json")
+
+
+class DatePickerDialog(tk.Toplevel):
+    def __init__(self, parent, initial_value=""):
+        super().__init__(parent)
+        self.title("Vælg udløbsdato")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        self.result = None
+
+        parsed_date = self._parse_date(initial_value) or date.today()
+
+        frm = ttk.Frame(self, padding=12)
+        frm.grid(sticky="nsew")
+
+        ttk.Label(frm, text="Dag").grid(row=0, column=0, padx=(0, 8), sticky="w")
+        ttk.Label(frm, text="Måned").grid(row=0, column=1, padx=(0, 8), sticky="w")
+        ttk.Label(frm, text="År").grid(row=0, column=2, sticky="w")
+
+        self.day_var = tk.IntVar(value=parsed_date.day)
+        self.month_var = tk.IntVar(value=parsed_date.month)
+        self.year_var = tk.IntVar(value=parsed_date.year)
+
+        ttk.Spinbox(frm, from_=1, to=31, textvariable=self.day_var, width=6).grid(row=1, column=0, padx=(0, 8))
+        ttk.Spinbox(frm, from_=1, to=12, textvariable=self.month_var, width=6).grid(row=1, column=1, padx=(0, 8))
+        ttk.Spinbox(
+            frm,
+            from_=date.today().year - 20,
+            to=date.today().year + 40,
+            textvariable=self.year_var,
+            width=8,
+        ).grid(row=1, column=2)
+
+        btns = ttk.Frame(frm)
+        btns.grid(row=2, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        ttk.Button(btns, text="Vælg", command=self._on_choose).pack(side="left", padx=(0, 8))
+        ttk.Button(btns, text="Annuller", command=self._on_cancel).pack(side="left")
+
+        self.update_idletasks()
+        x = parent.winfo_rootx() + (parent.winfo_width() // 2) - (self.winfo_width() // 2)
+        y = parent.winfo_rooty() + (parent.winfo_height() // 2) - (self.winfo_height() // 2)
+        self.geometry(f"+{max(x, 40)}+{max(y, 40)}")
+
+    @staticmethod
+    def _parse_date(value):
+        if not value:
+            return None
+        for fmt in ("%d-%m-%Y", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(value, fmt).date()
+            except ValueError:
+                continue
+        return None
+
+    def _on_choose(self):
+        try:
+            picked = date(self.year_var.get(), self.month_var.get(), self.day_var.get())
+        except ValueError:
+            messagebox.showerror("Fejl", "Ugyldig dato.", parent=self)
+            return
+        self.result = picked.strftime("%d-%m-%Y")
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
 
 
 class BudgetItemDialog(tk.Toplevel):
@@ -20,6 +89,7 @@ class BudgetItemDialog(tk.Toplevel):
 
         self.result = None
         self.entries = {}
+        self.entry_vars = {}
 
         frm = ttk.Frame(self, padding=12)
         frm.grid(sticky="nsew")
@@ -32,11 +102,24 @@ class BudgetItemDialog(tk.Toplevel):
             if col == "Metode":
                 widget = ttk.Combobox(frm, values=METHOD_OPTIONS, state="readonly", width=28)
                 widget.set(values.get(col, METHOD_OPTIONS[0]))
+                widget.grid(row=i, column=1, sticky="ew", pady=4)
+            elif col == EXPIRY_COLUMN:
+                expiry_var = tk.StringVar(value=values.get(col, ""))
+                expiry_frame = ttk.Frame(frm)
+                expiry_frame.grid(row=i, column=1, sticky="ew", pady=4)
+                widget = ttk.Entry(expiry_frame, width=22, textvariable=expiry_var)
+                widget.pack(side="left", padx=(0, 6))
+                ttk.Button(
+                    expiry_frame,
+                    text="Vælg dato",
+                    command=lambda var=expiry_var: self._pick_date(var),
+                ).pack(side="left")
+                self.entry_vars[col] = expiry_var
             else:
                 widget = ttk.Entry(frm, width=31)
                 widget.insert(0, values.get(col, ""))
+                widget.grid(row=i, column=1, sticky="ew", pady=4)
 
-            widget.grid(row=i, column=1, sticky="ew", pady=4)
             self.entries[col] = widget
 
         button_row = len(columns)
@@ -55,7 +138,12 @@ class BudgetItemDialog(tk.Toplevel):
         self.geometry(f"+{max(x, 40)}+{max(y, 40)}")
 
     def _on_save(self):
-        values = {col: widget.get().strip() for col, widget in self.entries.items()}
+        values = {}
+        for col, widget in self.entries.items():
+            if col in self.entry_vars:
+                values[col] = self.entry_vars[col].get().strip()
+            else:
+                values[col] = widget.get().strip()
 
         if not values.get("Post"):
             messagebox.showerror("Fejl", "'Post' må ikke være tom.", parent=self)
@@ -78,12 +166,23 @@ class BudgetItemDialog(tk.Toplevel):
             messagebox.showerror("Fejl", "Vælg en gyldig metode.", parent=self)
             return
 
+        expiry_value = values.get(EXPIRY_COLUMN, "")
+        if EXPIRY_COLUMN in self.entries and expiry_value and DatePickerDialog._parse_date(expiry_value) is None:
+            messagebox.showerror("Fejl", "Udløber skal være en gyldig dato.", parent=self)
+            return
+
         self.result = values
         self.destroy()
 
     def _on_cancel(self):
         self.result = None
         self.destroy()
+
+    def _pick_date(self, variable):
+        dlg = DatePickerDialog(self, initial_value=variable.get().strip())
+        self.wait_window(dlg)
+        if dlg.result is not None:
+            variable.set(dlg.result)
 
 
 class BudgetApp(tk.Tk):
@@ -98,11 +197,13 @@ class BudgetApp(tk.Tk):
         self.dark_mode_var = tk.BooleanVar(value=False)
         self.style = ttk.Style(self)
         self.indstillinger_menu = None
+        self.scrollbar = None
 
         self._create_menu()
         self._build_ui()
         self._load_local_data()
         self._apply_theme()
+        self.bind_all("<Button-1>", self._on_global_click, add="+")
 
     def _create_menu(self):
         menu = tk.Menu(self)
@@ -111,6 +212,7 @@ class BudgetApp(tk.Tk):
         self.indstillinger_menu.add_command(label="Importer budget...", command=self.import_budget)
         self.indstillinger_menu.add_command(label="Eksporter budget...", command=self.export_budget)
         self.indstillinger_menu.add_separator()
+        self.indstillinger_menu.add_command(label="Tilføj 'Udløber'-kolonne", command=self.add_expiry_column)
         self.indstillinger_menu.add_command(label="Tilføj kolonne...", command=self.add_custom_column)
         self.indstillinger_menu.add_checkbutton(
             label="Dark mode",
@@ -134,15 +236,24 @@ class BudgetApp(tk.Tk):
         ttk.Button(btns, text="Rediger post", command=self.edit_item).pack(side="left", padx=(0, 8))
         ttk.Button(btns, text="Slet post", command=self.delete_item).pack(side="left")
 
+        self.reminder_label = tk.Label(
+            btns,
+            text="",
+            bg="#92e18a",
+            fg="#003b00",
+            padx=10,
+            pady=5,
+            font=("Segoe UI", 9, "bold"),
+        )
+
         table_frame = ttk.Frame(self.root_frame)
         table_frame.pack(fill="both", expand=True)
 
         self.tree = ttk.Treeview(table_frame, columns=self.columns, show="headings", selectmode="browse")
         self.tree.pack(side="left", fill="both", expand=True)
 
-        scroll = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
-        scroll.pack(side="right", fill="y")
-        self.tree.configure(yscrollcommand=scroll.set)
+        self.scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=self._on_tree_scroll)
 
         for col in self.columns:
             self.tree.heading(col, text=col)
@@ -210,6 +321,54 @@ class BudgetApp(tk.Tk):
         self._apply_theme()
         self._refresh_table()
 
+    def _on_tree_scroll(self, first, last):
+        if self.scrollbar:
+            self.scrollbar.set(first, last)
+        if float(first) <= 0.0 and float(last) >= 1.0:
+            if self.scrollbar and self.scrollbar.winfo_manager():
+                self.scrollbar.pack_forget()
+        else:
+            if self.scrollbar and not self.scrollbar.winfo_manager():
+                self.scrollbar.pack(side="right", fill="y")
+
+    def _on_global_click(self, event):
+        widget = event.widget
+        if widget is self.tree:
+            row = self.tree.identify_row(event.y)
+            if not row:
+                self.tree.selection_remove(self.tree.selection())
+            return
+
+        parent = widget
+        while parent is not None:
+            if parent is self.tree:
+                return
+            parent = getattr(parent, "master", None)
+
+        self.tree.selection_remove(self.tree.selection())
+
+    def _expiry_reminder_text(self):
+        if EXPIRY_COLUMN not in self.columns:
+            return ""
+
+        today = date.today()
+        upcoming = []
+        for item in self.items:
+            parsed = DatePickerDialog._parse_date(item.get(EXPIRY_COLUMN, ""))
+            if parsed is None:
+                continue
+            days_left = (parsed - today).days
+            if 0 <= days_left <= 5:
+                upcoming.append((days_left, item.get("Post", "Post"), parsed))
+
+        if not upcoming:
+            return ""
+
+        upcoming.sort(key=lambda t: (t[0], t[1].lower()))
+        days_left, post_name, exp_date = upcoming[0]
+        day_text = "i dag" if days_left == 0 else f"om {days_left} dage"
+        return f"Reminder: '{post_name}' udløber {day_text} ({exp_date.strftime('%d-%m-%Y')})"
+
     def _refresh_table(self):
         self.tree.delete(*self.tree.get_children())
         self.items.sort(key=lambda x: x.get("Post", "").lower())
@@ -230,6 +389,14 @@ class BudgetApp(tk.Tk):
             self.tree.insert("", "end", values=row_values, tags=(tag,))
 
         self.total_label.config(text=f"I alt: {self._format_dkk(str(total))}")
+
+        reminder = self._expiry_reminder_text()
+        if reminder:
+            self.reminder_label.config(text=reminder)
+            self.reminder_label.pack(side="right")
+        else:
+            self.reminder_label.pack_forget()
+
         self._save_local_data()
 
     def _rebuild_columns(self):
@@ -311,6 +478,17 @@ class BudgetApp(tk.Tk):
 
         self._rebuild_columns()
 
+    def add_expiry_column(self):
+        if EXPIRY_COLUMN in self.columns:
+            messagebox.showinfo("Info", "Kolonnen 'Udløber' findes allerede.")
+            return
+
+        self.columns.append(EXPIRY_COLUMN)
+        for item in self.items:
+            item.setdefault(EXPIRY_COLUMN, "")
+
+        self._rebuild_columns()
+
     def export_budget(self):
         path = filedialog.asksaveasfilename(
             title="Eksporter budget",
@@ -373,6 +551,8 @@ class BudgetApp(tk.Tk):
                 fixed["Beløb"] = str(int(amount or "0"))
                 if fixed.get("Metode") not in METHOD_OPTIONS:
                     fixed["Metode"] = METHOD_OPTIONS[0]
+                if EXPIRY_COLUMN in fixed and fixed[EXPIRY_COLUMN] and DatePickerDialog._parse_date(fixed[EXPIRY_COLUMN]) is None:
+                    fixed[EXPIRY_COLUMN] = ""
                 self.items.append(fixed)
 
             self.dark_mode_var.set(bool(imported_dark_mode))
