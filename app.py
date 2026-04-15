@@ -258,13 +258,15 @@ class BudgetApp(tk.Tk):
         total_wrap = ttk.Frame(self.root_frame)
         total_wrap.pack(fill="x", pady=(12, 0))
 
-        self.total_label = ttk.Label(total_wrap, text="I alt: 0 kr", font=("Segoe UI", 16, "bold"))
+        self.total_label = ttk.Label(total_wrap, text="I alt: 0 kr.", font=("Segoe UI", 16, "bold"))
         self.total_label.pack(side="right")
 
     def _apply_column_sizes(self):
         for col in self.columns:
             if col == "Beløb":
                 self.tree.column(col, width=130, anchor="e")
+            elif col == EXPIRY_COLUMN:
+                self.tree.column(col, width=170, anchor="e")
             elif col in ("Post", "Udbyder"):
                 self.tree.column(col, width=220, anchor="w")
             else:
@@ -302,12 +304,13 @@ class BudgetApp(tk.Tk):
             fieldbackground=odd,
             rowheight=24,
             bordercolor=heading_bg,
+            font=("Segoe UI", 9),
         )
         self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
         self.style.configure("Treeview.Heading", background=heading_bg, foreground=fg)
 
-        self.tree.tag_configure("oddrow", background=odd, foreground=fg)
-        self.tree.tag_configure("evenrow", background=even, foreground=fg)
+        self.tree.tag_configure("oddrow", background=odd, foreground=fg, font=("Segoe UI", 9, "bold"))
+        self.tree.tag_configure("evenrow", background=even, foreground=fg, font=("Segoe UI", 9, "bold"))
 
         if self.indstillinger_menu is not None:
             self.indstillinger_menu.configure(background=menu_bg, foreground=menu_fg)
@@ -429,7 +432,7 @@ class BudgetApp(tk.Tk):
             amount = int(str(amount_str).replace(".", "").replace(" ", ""))
         except ValueError:
             amount = 0
-        return f"{amount:,}".replace(",", ".") + " kr"
+        return f"{amount:,}".replace(",", ".") + " kr."
 
     def add_item(self):
         dlg = BudgetItemDialog(self, self.columns)
