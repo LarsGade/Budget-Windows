@@ -314,6 +314,11 @@ class BudgetApp(tk.Tk):
         )
         self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
         self.style.configure("Treeview.Heading", background=heading_bg, foreground=fg)
+        heading_hover_color = "#000000" if self.dark_mode_var.get() else fg
+        self.style.map(
+            "Treeview.Heading",
+            foreground=[("active", heading_hover_color), ("pressed", heading_hover_color)],
+        )
 
         self.tree.tag_configure(
             "oddrow",
