@@ -264,8 +264,16 @@ class BudgetApp(tk.Tk):
         total_wrap = ttk.Frame(self.root_frame)
         total_wrap.pack(fill="x", pady=(12, 0))
 
-        self.credit_label = ttk.Label(total_wrap, text="Udviklet af Lars Gade", font=("Segoe UI", 10))
-        self.credit_label.pack(side="left")
+        self.credit_label = tk.Label(
+            self,
+            text="Udviklet af Lars Gade",
+            font=("Segoe UI", 8),
+            fg="#7a7a7a",
+            borderwidth=0,
+            padx=0,
+            pady=0,
+        )
+        self.credit_label.place(relx=0.0, rely=1.0, x=6, y=-4, anchor="sw")
         self.total_label = ttk.Label(total_wrap, text="I alt: 0 kr.", font=("Segoe UI", 16, "bold"))
         self.total_label.pack(side="right")
 
@@ -301,6 +309,9 @@ class BudgetApp(tk.Tk):
             menu_fg = "#101010"
 
         self.configure(bg=bg)
+        if hasattr(self, "credit_label"):
+            credit_fg = "#a8a8a8" if self.dark_mode_var.get() else "#7a7a7a"
+            self.credit_label.configure(bg=bg, fg=credit_fg)
         self.style.configure("TFrame", background=bg)
         self.style.configure("TLabel", background=bg, foreground=fg)
         self.style.configure("TButton", padding=6)
