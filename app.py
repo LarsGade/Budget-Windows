@@ -334,7 +334,7 @@ class BudgetApp(tk.Tk):
             pady=0,
         )
         self.credit_label.place(relx=0.0, rely=1.0, x=6, y=-4, anchor="sw")
-        self.total_label = ttk.Label(total_wrap, text="I alt: 0 kr.", font=("Segoe UI", 16, "bold"))
+        self.total_label = ttk.Label(total_wrap, text="0 kr.", font=("Segoe UI", 16, "bold"))
         self.total_label.pack(side="right")
 
     def _apply_column_sizes(self):
@@ -509,7 +509,7 @@ class BudgetApp(tk.Tk):
             tag = "evenrow" if i % 2 else "oddrow"
             self.tree.insert("", "end", iid=str(i), values=row_values, tags=(tag,))
 
-        self.total_label.config(text=f"I alt: {self._format_dkk(str(total))}")
+        self.total_label.config(text=self._format_dkk(str(total)))
 
         for child in self.reminder_frame.winfo_children():
             child.destroy()
