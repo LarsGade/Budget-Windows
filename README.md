@@ -1,4 +1,4 @@
-# BudgetApp (klassisk Windows app)
+# Budget (klassisk Windows app)
 
 En simpel budget-app i klassisk desktop-stil med:
 
@@ -36,7 +36,7 @@ build_exe.bat
 
 Efter build ligger filen her:
 
-- `dist\BudgetApp.exe`
+- `dist\Budget.exe`
 
 ## Import/eksport
 

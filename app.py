@@ -5,7 +5,7 @@ from datetime import date, datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-APP_TITLE = "Budget App"
+APP_TITLE = "Budget"
 DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
 EXPIRY_COLUMN = "Udløber"
 METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
@@ -264,6 +264,8 @@ class BudgetApp(tk.Tk):
         total_wrap = ttk.Frame(self.root_frame)
         total_wrap.pack(fill="x", pady=(12, 0))
 
+        self.credit_label = ttk.Label(total_wrap, text="Udviklet af Lars Gade", font=("Segoe UI", 10))
+        self.credit_label.pack(side="left")
         self.total_label = ttk.Label(total_wrap, text="I alt: 0 kr.", font=("Segoe UI", 16, "bold"))
         self.total_label.pack(side="right")
 

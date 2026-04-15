@@ -1,7 +1,7 @@
 @echo off
 REM Build Windows .exe with PyInstaller
 py -m pip install -r requirements.txt
-py -m PyInstaller --noconfirm --onefile --windowed --name BudgetApp app.py
+py -m PyInstaller --noconfirm --onefile --windowed --name Budget app.py
 
 echo.
-echo Færdig! EXE findes i dist\BudgetApp.exe
+echo Færdig! EXE findes i dist\Budget.exe
