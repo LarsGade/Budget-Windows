@@ -9,6 +9,8 @@ En simpel budget-app i klassisk desktop-stil med:
 - Beløb vises i danske kroner uden decimaler (fx `1.250 kr`)
 - Stor **I alt**-visning nederst
 - Tilføj egne ekstra kolonner via **Indstillinger**
+- Hver anden linje i tabellen er lysegrå for bedre overblik
+- Dark mode kan slås til/fra i **Indstillinger**
 - Import/eksport af budget i JSON eller CSV
 - Lokal autosave i `budget_data.json`
 

@@ -1,8 +1,8 @@
 import csv
 import json
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog, simpledialog
 from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 APP_TITLE = "Budget App"
 DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
@@ -18,7 +18,6 @@ class BudgetItemDialog(tk.Toplevel):
         self.transient(parent)
         self.grab_set()
 
-        self.columns = columns
         self.result = None
         self.entries = {}
 
@@ -67,8 +66,7 @@ class BudgetItemDialog(tk.Toplevel):
             return
 
         amount_str = values.get("Beløb", "").replace(".", "").replace(" ", "")
-        if amount_str.startswith("kr"):
-            amount_str = amount_str.replace("kr", "", 1).strip()
+        amount_str = amount_str.removeprefix("kr").strip()
 
         if not amount_str.isdigit():
             messagebox.showerror("Fejl", "'Beløb' skal være et helt tal i kroner uden decimaler.", parent=self)
@@ -97,37 +95,46 @@ class BudgetApp(tk.Tk):
 
         self.columns = DEFAULT_COLUMNS.copy()
         self.items = []
+        self.dark_mode_var = tk.BooleanVar(value=False)
+        self.style = ttk.Style(self)
+        self.indstillinger_menu = None
 
         self._create_menu()
         self._build_ui()
         self._load_local_data()
+        self._apply_theme()
 
     def _create_menu(self):
         menu = tk.Menu(self)
 
-        indstillinger = tk.Menu(menu, tearoff=0)
-        indstillinger.add_command(label="Importer budget...", command=self.import_budget)
-        indstillinger.add_command(label="Eksporter budget...", command=self.export_budget)
-        indstillinger.add_separator()
-        indstillinger.add_command(label="Tilføj kolonne...", command=self.add_custom_column)
-        indstillinger.add_separator()
-        indstillinger.add_command(label="Nulstil data", command=self.reset_data)
+        self.indstillinger_menu = tk.Menu(menu, tearoff=0)
+        self.indstillinger_menu.add_command(label="Importer budget...", command=self.import_budget)
+        self.indstillinger_menu.add_command(label="Eksporter budget...", command=self.export_budget)
+        self.indstillinger_menu.add_separator()
+        self.indstillinger_menu.add_command(label="Tilføj kolonne...", command=self.add_custom_column)
+        self.indstillinger_menu.add_checkbutton(
+            label="Dark mode",
+            variable=self.dark_mode_var,
+            command=self.toggle_dark_mode,
+        )
+        self.indstillinger_menu.add_separator()
+        self.indstillinger_menu.add_command(label="Nulstil data", command=self.reset_data)
 
-        menu.add_cascade(label="Indstillinger", menu=indstillinger)
+        menu.add_cascade(label="Indstillinger", menu=self.indstillinger_menu)
         self.config(menu=menu)
 
     def _build_ui(self):
-        root = ttk.Frame(self, padding=12)
-        root.pack(fill="both", expand=True)
+        self.root_frame = ttk.Frame(self, padding=12)
+        self.root_frame.pack(fill="both", expand=True)
 
-        btns = ttk.Frame(root)
+        btns = ttk.Frame(self.root_frame)
         btns.pack(fill="x", pady=(0, 10))
 
         ttk.Button(btns, text="Tilføj post", command=self.add_item).pack(side="left", padx=(0, 8))
         ttk.Button(btns, text="Rediger post", command=self.edit_item).pack(side="left", padx=(0, 8))
         ttk.Button(btns, text="Slet post", command=self.delete_item).pack(side="left")
 
-        table_frame = ttk.Frame(root)
+        table_frame = ttk.Frame(self.root_frame)
         table_frame.pack(fill="both", expand=True)
 
         self.tree = ttk.Treeview(table_frame, columns=self.columns, show="headings", selectmode="browse")
@@ -137,27 +144,78 @@ class BudgetApp(tk.Tk):
         scroll.pack(side="right", fill="y")
         self.tree.configure(yscrollcommand=scroll.set)
 
-        self.tree.column("Post", width=220, anchor="w")
-        self.tree.column("Udbyder", width=220, anchor="w")
-        self.tree.column("Metode", width=180, anchor="w")
-        self.tree.column("Beløb", width=130, anchor="e")
-
         for col in self.columns:
             self.tree.heading(col, text=col)
 
-        total_wrap = ttk.Frame(root)
+        self._apply_column_sizes()
+
+        total_wrap = ttk.Frame(self.root_frame)
         total_wrap.pack(fill="x", pady=(12, 0))
 
         self.total_label = ttk.Label(total_wrap, text="I alt: 0 kr", font=("Segoe UI", 16, "bold"))
         self.total_label.pack(side="right")
 
+    def _apply_column_sizes(self):
+        for col in self.columns:
+            if col == "Beløb":
+                self.tree.column(col, width=130, anchor="e")
+            elif col in ("Post", "Udbyder"):
+                self.tree.column(col, width=220, anchor="w")
+            else:
+                self.tree.column(col, width=170, anchor="w")
+
+    def _apply_theme(self):
+        self.style.theme_use("clam")
+
+        if self.dark_mode_var.get():
+            bg = "#1f1f1f"
+            fg = "#f2f2f2"
+            odd = "#272727"
+            even = "#353535"
+            heading_bg = "#3b3b3b"
+            menu_bg = "#2a2a2a"
+            menu_fg = "#f2f2f2"
+        else:
+            bg = "#f4f4f4"
+            fg = "#101010"
+            odd = "#ffffff"
+            even = "#ececec"
+            heading_bg = "#dcdcdc"
+            menu_bg = "#f4f4f4"
+            menu_fg = "#101010"
+
+        self.configure(bg=bg)
+        self.style.configure("TFrame", background=bg)
+        self.style.configure("TLabel", background=bg, foreground=fg)
+        self.style.configure("TButton", padding=6)
+
+        self.style.configure(
+            "Treeview",
+            background=odd,
+            foreground=fg,
+            fieldbackground=odd,
+            rowheight=24,
+            bordercolor=heading_bg,
+        )
+        self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
+        self.style.configure("Treeview.Heading", background=heading_bg, foreground=fg)
+
+        self.tree.tag_configure("oddrow", background=odd, foreground=fg)
+        self.tree.tag_configure("evenrow", background=even, foreground=fg)
+
+        if self.indstillinger_menu is not None:
+            self.indstillinger_menu.configure(background=menu_bg, foreground=menu_fg)
+
+    def toggle_dark_mode(self):
+        self._apply_theme()
+        self._refresh_table()
+
     def _refresh_table(self):
         self.tree.delete(*self.tree.get_children())
-
         self.items.sort(key=lambda x: x.get("Post", "").lower())
 
         total = 0
-        for item in self.items:
+        for i, item in enumerate(self.items):
             amount = int(item.get("Beløb", "0") or 0)
             total += amount
 
@@ -168,23 +226,17 @@ class BudgetApp(tk.Tk):
                     value = self._format_dkk(value)
                 row_values.append(value)
 
-            self.tree.insert("", "end", values=row_values)
+            tag = "evenrow" if i % 2 else "oddrow"
+            self.tree.insert("", "end", values=row_values, tags=(tag,))
 
         self.total_label.config(text=f"I alt: {self._format_dkk(str(total))}")
         self._save_local_data()
 
     def _rebuild_columns(self):
         self.tree["columns"] = self.columns
-
         for col in self.columns:
             self.tree.heading(col, text=col)
-            if col == "Beløb":
-                self.tree.column(col, width=130, anchor="e")
-            elif col in ("Post", "Udbyder"):
-                self.tree.column(col, width=220, anchor="w")
-            else:
-                self.tree.column(col, width=170, anchor="w")
-
+        self._apply_column_sizes()
         self._refresh_table()
 
     @staticmethod
@@ -207,11 +259,11 @@ class BudgetApp(tk.Tk):
         if not selected:
             return None
 
-        selected_vals = self.tree.item(selected[0], "values")
-        if not selected_vals:
+        row_values = self.tree.item(selected[0], "values")
+        if not row_values:
             return None
 
-        post_name = selected_vals[0]
+        post_name = row_values[0]
         for idx, item in enumerate(self.items):
             if item.get("Post") == post_name:
                 return idx
@@ -270,15 +322,19 @@ class BudgetApp(tk.Tk):
 
         try:
             if path.lower().endswith(".csv"):
-                with open(path, "w", encoding="utf-8", newline="") as f:
-                    writer = csv.DictWriter(f, fieldnames=self.columns)
+                with open(path, "w", encoding="utf-8", newline="") as file:
+                    writer = csv.DictWriter(file, fieldnames=self.columns)
                     writer.writeheader()
                     for item in self.items:
                         writer.writerow({c: item.get(c, "") for c in self.columns})
             else:
-                payload = {"columns": self.columns, "items": self.items}
-                with open(path, "w", encoding="utf-8") as f:
-                    json.dump(payload, f, ensure_ascii=False, indent=2)
+                payload = {
+                    "columns": self.columns,
+                    "items": self.items,
+                    "settings": {"dark_mode": self.dark_mode_var.get()},
+                }
+                with open(path, "w", encoding="utf-8") as file:
+                    json.dump(payload, file, ensure_ascii=False, indent=2)
             messagebox.showinfo("Eksport", "Budget blev eksporteret.")
         except Exception as exc:
             messagebox.showerror("Fejl", f"Kunne ikke eksportere: {exc}")
@@ -292,16 +348,18 @@ class BudgetApp(tk.Tk):
             return
 
         try:
+            imported_dark_mode = self.dark_mode_var.get()
             if path.lower().endswith(".csv"):
-                with open(path, "r", encoding="utf-8", newline="") as f:
-                    reader = csv.DictReader(f)
+                with open(path, "r", encoding="utf-8", newline="") as file:
+                    reader = csv.DictReader(file)
                     cols = reader.fieldnames or DEFAULT_COLUMNS.copy()
                     rows = [dict(row) for row in reader]
             else:
-                with open(path, "r", encoding="utf-8") as f:
-                    payload = json.load(f)
+                with open(path, "r", encoding="utf-8") as file:
+                    payload = json.load(file)
                     cols = payload.get("columns", DEFAULT_COLUMNS.copy())
                     rows = payload.get("items", [])
+                    imported_dark_mode = payload.get("settings", {}).get("dark_mode", imported_dark_mode)
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -317,6 +375,8 @@ class BudgetApp(tk.Tk):
                     fixed["Metode"] = METHOD_OPTIONS[0]
                 self.items.append(fixed)
 
+            self.dark_mode_var.set(bool(imported_dark_mode))
+            self._apply_theme()
             self._rebuild_columns()
             messagebox.showinfo("Import", "Budget blev importeret.")
 
@@ -333,7 +393,11 @@ class BudgetApp(tk.Tk):
 
     def _save_local_data(self):
         try:
-            payload = {"columns": self.columns, "items": self.items}
+            payload = {
+                "columns": self.columns,
+                "items": self.items,
+                "settings": {"dark_mode": self.dark_mode_var.get()},
+            }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass
@@ -347,6 +411,7 @@ class BudgetApp(tk.Tk):
             payload = json.loads(DATA_FILE.read_text(encoding="utf-8"))
             cols = payload.get("columns", DEFAULT_COLUMNS.copy())
             rows = payload.get("items", [])
+            dark_mode = payload.get("settings", {}).get("dark_mode", False)
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -356,10 +421,14 @@ class BudgetApp(tk.Tk):
 
             self.columns = cols
             self.items = rows
+            self.dark_mode_var.set(bool(dark_mode))
+            self._apply_theme()
             self._rebuild_columns()
         except Exception:
             self.columns = DEFAULT_COLUMNS.copy()
             self.items = []
+            self.dark_mode_var.set(False)
+            self._apply_theme()
             self._rebuild_columns()
 
 
