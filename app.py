@@ -10,6 +10,7 @@ DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
 EXPIRY_COLUMN = "Udløber"
 METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
 DATA_FILE = Path("budget_data.json")
+ICON_FILE = Path("app.ico")
 BOLD_TRANS = str.maketrans(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
     "𝗔𝗕𝗖𝗗𝗘𝗙𝗚𝗛𝗜𝗝𝗞𝗟𝗠𝗡𝗢𝗣𝗤𝗥𝗦𝗧𝗨𝗩𝗪𝗫𝗬𝗭𝗮𝗯𝗰𝗱𝗲𝗳𝗴𝗵𝗶𝗷𝗸𝗹𝗺𝗻𝗼𝗽𝗾𝗿𝘀𝘁𝘂𝘃𝘄𝘅𝘺𝘇𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵",
@@ -193,8 +194,7 @@ class BudgetApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(APP_TITLE)
-        self._empty_icon = tk.PhotoImage(width=1, height=1)
-        self.iconphoto(True, self._empty_icon)
+        self._set_window_icon()
         self.geometry("980x620")
         self.minsize(860, 520)
 
@@ -211,6 +211,17 @@ class BudgetApp(tk.Tk):
         self._load_local_data()
         self._apply_theme()
         self.bind_all("<Button-1>", self._on_global_click, add="+")
+
+    def _set_window_icon(self):
+        if ICON_FILE.exists():
+            try:
+                self.iconbitmap(default=str(ICON_FILE))
+                return
+            except tk.TclError:
+                pass
+
+        self._empty_icon = tk.PhotoImage(width=1, height=1)
+        self.iconphoto(True, self._empty_icon)
 
     def _create_menu(self):
         menu = tk.Menu(self)

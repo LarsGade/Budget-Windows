@@ -27,6 +27,8 @@ python app.py
 
 ## Byg .exe (Windows)
 
+> Tip: Læg din ikonfil som `app.ico` i projektmappen (samme mappe som `app.py`).
+
 1. Åbn **Command Prompt** i projektmappen.
 2. Kør:
 
