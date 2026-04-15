@@ -1,0 +1,368 @@
+import csv
+import json
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog, simpledialog
+from pathlib import Path
+
+APP_TITLE = "Budget App"
+DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
+METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
+DATA_FILE = Path("budget_data.json")
+
+
+class BudgetItemDialog(tk.Toplevel):
+    def __init__(self, parent, columns, initial_values=None):
+        super().__init__(parent)
+        self.title("Tilføj/rediger post")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+
+        self.columns = columns
+        self.result = None
+        self.entries = {}
+
+        frm = ttk.Frame(self, padding=12)
+        frm.grid(sticky="nsew")
+
+        values = initial_values or {}
+
+        for i, col in enumerate(columns):
+            ttk.Label(frm, text=col + ":").grid(row=i, column=0, sticky="w", pady=4)
+
+            if col == "Metode":
+                widget = ttk.Combobox(frm, values=METHOD_OPTIONS, state="readonly", width=28)
+                widget.set(values.get(col, METHOD_OPTIONS[0]))
+            else:
+                widget = ttk.Entry(frm, width=31)
+                widget.insert(0, values.get(col, ""))
+
+            widget.grid(row=i, column=1, sticky="ew", pady=4)
+            self.entries[col] = widget
+
+        button_row = len(columns)
+        btn_frm = ttk.Frame(frm)
+        btn_frm.grid(row=button_row, column=0, columnspan=2, pady=(10, 0), sticky="e")
+
+        ttk.Button(btn_frm, text="Gem", command=self._on_save).pack(side="left", padx=(0, 8))
+        ttk.Button(btn_frm, text="Annuller", command=self._on_cancel).pack(side="left")
+
+        self.bind("<Return>", lambda _e: self._on_save())
+        self.bind("<Escape>", lambda _e: self._on_cancel())
+
+        self.update_idletasks()
+        x = parent.winfo_rootx() + (parent.winfo_width() // 2) - (self.winfo_width() // 2)
+        y = parent.winfo_rooty() + (parent.winfo_height() // 2) - (self.winfo_height() // 2)
+        self.geometry(f"+{max(x, 40)}+{max(y, 40)}")
+
+    def _on_save(self):
+        values = {col: widget.get().strip() for col, widget in self.entries.items()}
+
+        if not values.get("Post"):
+            messagebox.showerror("Fejl", "'Post' må ikke være tom.", parent=self)
+            return
+
+        if not values.get("Udbyder"):
+            messagebox.showerror("Fejl", "'Udbyder' må ikke være tom.", parent=self)
+            return
+
+        amount_str = values.get("Beløb", "").replace(".", "").replace(" ", "")
+        if amount_str.startswith("kr"):
+            amount_str = amount_str.replace("kr", "", 1).strip()
+
+        if not amount_str.isdigit():
+            messagebox.showerror("Fejl", "'Beløb' skal være et helt tal i kroner uden decimaler.", parent=self)
+            return
+
+        values["Beløb"] = str(int(amount_str))
+
+        if values.get("Metode") not in METHOD_OPTIONS:
+            messagebox.showerror("Fejl", "Vælg en gyldig metode.", parent=self)
+            return
+
+        self.result = values
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+
+class BudgetApp(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title(APP_TITLE)
+        self.geometry("980x620")
+        self.minsize(860, 520)
+
+        self.columns = DEFAULT_COLUMNS.copy()
+        self.items = []
+
+        self._create_menu()
+        self._build_ui()
+        self._load_local_data()
+
+    def _create_menu(self):
+        menu = tk.Menu(self)
+
+        indstillinger = tk.Menu(menu, tearoff=0)
+        indstillinger.add_command(label="Importer budget...", command=self.import_budget)
+        indstillinger.add_command(label="Eksporter budget...", command=self.export_budget)
+        indstillinger.add_separator()
+        indstillinger.add_command(label="Tilføj kolonne...", command=self.add_custom_column)
+        indstillinger.add_separator()
+        indstillinger.add_command(label="Nulstil data", command=self.reset_data)
+
+        menu.add_cascade(label="Indstillinger", menu=indstillinger)
+        self.config(menu=menu)
+
+    def _build_ui(self):
+        root = ttk.Frame(self, padding=12)
+        root.pack(fill="both", expand=True)
+
+        btns = ttk.Frame(root)
+        btns.pack(fill="x", pady=(0, 10))
+
+        ttk.Button(btns, text="Tilføj post", command=self.add_item).pack(side="left", padx=(0, 8))
+        ttk.Button(btns, text="Rediger post", command=self.edit_item).pack(side="left", padx=(0, 8))
+        ttk.Button(btns, text="Slet post", command=self.delete_item).pack(side="left")
+
+        table_frame = ttk.Frame(root)
+        table_frame.pack(fill="both", expand=True)
+
+        self.tree = ttk.Treeview(table_frame, columns=self.columns, show="headings", selectmode="browse")
+        self.tree.pack(side="left", fill="both", expand=True)
+
+        scroll = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
+        scroll.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=scroll.set)
+
+        self.tree.column("Post", width=220, anchor="w")
+        self.tree.column("Udbyder", width=220, anchor="w")
+        self.tree.column("Metode", width=180, anchor="w")
+        self.tree.column("Beløb", width=130, anchor="e")
+
+        for col in self.columns:
+            self.tree.heading(col, text=col)
+
+        total_wrap = ttk.Frame(root)
+        total_wrap.pack(fill="x", pady=(12, 0))
+
+        self.total_label = ttk.Label(total_wrap, text="I alt: 0 kr", font=("Segoe UI", 16, "bold"))
+        self.total_label.pack(side="right")
+
+    def _refresh_table(self):
+        self.tree.delete(*self.tree.get_children())
+
+        self.items.sort(key=lambda x: x.get("Post", "").lower())
+
+        total = 0
+        for item in self.items:
+            amount = int(item.get("Beløb", "0") or 0)
+            total += amount
+
+            row_values = []
+            for col in self.columns:
+                value = item.get(col, "")
+                if col == "Beløb":
+                    value = self._format_dkk(value)
+                row_values.append(value)
+
+            self.tree.insert("", "end", values=row_values)
+
+        self.total_label.config(text=f"I alt: {self._format_dkk(str(total))}")
+        self._save_local_data()
+
+    def _rebuild_columns(self):
+        self.tree["columns"] = self.columns
+
+        for col in self.columns:
+            self.tree.heading(col, text=col)
+            if col == "Beløb":
+                self.tree.column(col, width=130, anchor="e")
+            elif col in ("Post", "Udbyder"):
+                self.tree.column(col, width=220, anchor="w")
+            else:
+                self.tree.column(col, width=170, anchor="w")
+
+        self._refresh_table()
+
+    @staticmethod
+    def _format_dkk(amount_str):
+        try:
+            amount = int(str(amount_str).replace(".", "").replace(" ", ""))
+        except ValueError:
+            amount = 0
+        return f"{amount:,}".replace(",", ".") + " kr"
+
+    def add_item(self):
+        dlg = BudgetItemDialog(self, self.columns)
+        self.wait_window(dlg)
+        if dlg.result:
+            self.items.append(dlg.result)
+            self._refresh_table()
+
+    def _selected_index(self):
+        selected = self.tree.selection()
+        if not selected:
+            return None
+
+        selected_vals = self.tree.item(selected[0], "values")
+        if not selected_vals:
+            return None
+
+        post_name = selected_vals[0]
+        for idx, item in enumerate(self.items):
+            if item.get("Post") == post_name:
+                return idx
+        return None
+
+    def edit_item(self):
+        idx = self._selected_index()
+        if idx is None:
+            messagebox.showinfo("Info", "Vælg en post først.")
+            return
+
+        dlg = BudgetItemDialog(self, self.columns, initial_values=self.items[idx])
+        self.wait_window(dlg)
+        if dlg.result:
+            self.items[idx] = dlg.result
+            self._refresh_table()
+
+    def delete_item(self):
+        idx = self._selected_index()
+        if idx is None:
+            messagebox.showinfo("Info", "Vælg en post først.")
+            return
+
+        name = self.items[idx].get("Post", "post")
+        if messagebox.askyesno("Slet", f"Vil du slette '{name}'?"):
+            del self.items[idx]
+            self._refresh_table()
+
+    def add_custom_column(self):
+        col_name = simpledialog.askstring("Ny kolonne", "Navn på ny kolonne:", parent=self)
+        if not col_name:
+            return
+
+        col_name = col_name.strip()
+        if not col_name:
+            return
+
+        if col_name in self.columns:
+            messagebox.showerror("Fejl", "Kolonnen findes allerede.")
+            return
+
+        self.columns.append(col_name)
+        for item in self.items:
+            item.setdefault(col_name, "")
+
+        self._rebuild_columns()
+
+    def export_budget(self):
+        path = filedialog.asksaveasfilename(
+            title="Eksporter budget",
+            defaultextension=".json",
+            filetypes=[("JSON", "*.json"), ("CSV", "*.csv")],
+        )
+        if not path:
+            return
+
+        try:
+            if path.lower().endswith(".csv"):
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    writer = csv.DictWriter(f, fieldnames=self.columns)
+                    writer.writeheader()
+                    for item in self.items:
+                        writer.writerow({c: item.get(c, "") for c in self.columns})
+            else:
+                payload = {"columns": self.columns, "items": self.items}
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(payload, f, ensure_ascii=False, indent=2)
+            messagebox.showinfo("Eksport", "Budget blev eksporteret.")
+        except Exception as exc:
+            messagebox.showerror("Fejl", f"Kunne ikke eksportere: {exc}")
+
+    def import_budget(self):
+        path = filedialog.askopenfilename(
+            title="Importer budget",
+            filetypes=[("Budget-filer", "*.json *.csv"), ("Alle filer", "*.*")],
+        )
+        if not path:
+            return
+
+        try:
+            if path.lower().endswith(".csv"):
+                with open(path, "r", encoding="utf-8", newline="") as f:
+                    reader = csv.DictReader(f)
+                    cols = reader.fieldnames or DEFAULT_COLUMNS.copy()
+                    rows = [dict(row) for row in reader]
+            else:
+                with open(path, "r", encoding="utf-8") as f:
+                    payload = json.load(f)
+                    cols = payload.get("columns", DEFAULT_COLUMNS.copy())
+                    rows = payload.get("items", [])
+
+            for required in DEFAULT_COLUMNS:
+                if required not in cols:
+                    raise ValueError(f"Mangler obligatorisk kolonne: {required}")
+
+            self.columns = cols
+            self.items = []
+            for row in rows:
+                fixed = {col: str(row.get(col, "")).strip() for col in self.columns}
+                amount = fixed.get("Beløb", "0").replace(".", "").replace(" ", "")
+                fixed["Beløb"] = str(int(amount or "0"))
+                if fixed.get("Metode") not in METHOD_OPTIONS:
+                    fixed["Metode"] = METHOD_OPTIONS[0]
+                self.items.append(fixed)
+
+            self._rebuild_columns()
+            messagebox.showinfo("Import", "Budget blev importeret.")
+
+        except Exception as exc:
+            messagebox.showerror("Fejl", f"Kunne ikke importere: {exc}")
+
+    def reset_data(self):
+        if not messagebox.askyesno("Nulstil", "Slet alle poster og kolonner?"):
+            return
+
+        self.columns = DEFAULT_COLUMNS.copy()
+        self.items = []
+        self._rebuild_columns()
+
+    def _save_local_data(self):
+        try:
+            payload = {"columns": self.columns, "items": self.items}
+            DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _load_local_data(self):
+        if not DATA_FILE.exists():
+            self._refresh_table()
+            return
+
+        try:
+            payload = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+            cols = payload.get("columns", DEFAULT_COLUMNS.copy())
+            rows = payload.get("items", [])
+
+            for required in DEFAULT_COLUMNS:
+                if required not in cols:
+                    cols = DEFAULT_COLUMNS.copy()
+                    rows = []
+                    break
+
+            self.columns = cols
+            self.items = rows
+            self._rebuild_columns()
+        except Exception:
+            self.columns = DEFAULT_COLUMNS.copy()
+            self.items = []
+            self._rebuild_columns()
+
+
+if __name__ == "__main__":
+    app = BudgetApp()
+    app.mainloop()

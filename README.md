@@ -1,0 +1,41 @@
+# BudgetApp (klassisk Windows app)
+
+En simpel budget-app i klassisk desktop-stil med:
+
+- Kolonner: **Post**, **Udbyder**, **Metode**, **Beløb**
+- Metode-valg: **Mastercard**, **Betalingsservice**, **PayPal**, **Bankoverførsel**
+- Tilføj, rediger og slet poster
+- Automatisk **alfabetisk sortering** på `Post`
+- Beløb vises i danske kroner uden decimaler (fx `1.250 kr`)
+- Stor **I alt**-visning nederst
+- Tilføj egne ekstra kolonner via **Indstillinger**
+- Import/eksport af budget i JSON eller CSV
+- Lokal autosave i `budget_data.json`
+
+## Kør app lokalt (Python)
+
+```bash
+python app.py
+```
+
+## Byg .exe (Windows)
+
+1. Åbn **Command Prompt** i projektmappen.
+2. Kør:
+
+```bat
+build_exe.bat
+```
+
+Efter build ligger filen her:
+
+- `dist\BudgetApp.exe`
+
+## Import/eksport
+
+- Gå til menuen **Indstillinger**
+  - **Importer budget...**
+  - **Eksporter budget...**
+
+JSON-format gemmer både kolonner og poster.
+CSV-format gemmer tabellen som den ser ud.
