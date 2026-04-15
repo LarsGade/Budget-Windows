@@ -11,6 +11,7 @@ En simpel budget-app i klassisk desktop-stil med:
 - Tilføj egne ekstra kolonner via **Indstillinger**
 - Hver anden linje i tabellen er lysegrå for bedre overblik
 - Dark mode kan slås til/fra i **Indstillinger**
+- Tekststørrelse i budgetskema kan justeres i **Indstillinger**
 - Scrollbar vises kun når der er flere poster end visningspladsen
 - Markering af linje fjernes når du klikker udenfor tabellen
 - Under **Indstillinger** kan du tilføje kolonnen **Udløber** med datovælger

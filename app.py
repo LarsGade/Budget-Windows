@@ -201,6 +201,7 @@ class BudgetApp(tk.Tk):
         self.columns = DEFAULT_COLUMNS.copy()
         self.items = []
         self.dark_mode_var = tk.BooleanVar(value=False)
+        self.table_font_size_var = tk.IntVar(value=9)
         self.style = ttk.Style(self)
         self.indstillinger_menu = None
         self.scrollbar = None
@@ -225,6 +226,7 @@ class BudgetApp(tk.Tk):
             variable=self.dark_mode_var,
             command=self.toggle_dark_mode,
         )
+        self.indstillinger_menu.add_command(label="Tekststørrelse i skema...", command=self.change_table_font_size)
         self.indstillinger_menu.add_separator()
         self.indstillinger_menu.add_command(label="Nulstil data", command=self.reset_data)
 
@@ -306,20 +308,46 @@ class BudgetApp(tk.Tk):
             background=odd,
             foreground=fg,
             fieldbackground=odd,
-            rowheight=24,
+            rowheight=max(24, self.table_font_size_var.get() + 14),
             bordercolor=heading_bg,
-            font=("Segoe UI", 9),
+            font=("Segoe UI", self.table_font_size_var.get()),
         )
         self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
         self.style.configure("Treeview.Heading", background=heading_bg, foreground=fg)
 
-        self.tree.tag_configure("oddrow", background=odd, foreground=fg, font=("Segoe UI", 9))
-        self.tree.tag_configure("evenrow", background=even, foreground=fg, font=("Segoe UI", 9))
+        self.tree.tag_configure(
+            "oddrow",
+            background=odd,
+            foreground=fg,
+            font=("Segoe UI", self.table_font_size_var.get()),
+        )
+        self.tree.tag_configure(
+            "evenrow",
+            background=even,
+            foreground=fg,
+            font=("Segoe UI", self.table_font_size_var.get()),
+        )
 
         if self.indstillinger_menu is not None:
             self.indstillinger_menu.configure(background=menu_bg, foreground=menu_fg)
 
     def toggle_dark_mode(self):
+        self._apply_theme()
+        self._refresh_table()
+
+    def change_table_font_size(self):
+        selected_size = simpledialog.askinteger(
+            "Tekststørrelse",
+            "Vælg tekststørrelse for budgetskema (8-22):",
+            parent=self,
+            minvalue=8,
+            maxvalue=22,
+            initialvalue=self.table_font_size_var.get(),
+        )
+        if selected_size is None:
+            return
+
+        self.table_font_size_var.set(selected_size)
         self._apply_theme()
         self._refresh_table()
 
@@ -536,7 +564,10 @@ class BudgetApp(tk.Tk):
                 payload = {
                     "columns": self.columns,
                     "items": self.items,
-                    "settings": {"dark_mode": self.dark_mode_var.get()},
+                    "settings": {
+                        "dark_mode": self.dark_mode_var.get(),
+                        "table_font_size": self.table_font_size_var.get(),
+                    },
                 }
                 with open(path, "w", encoding="utf-8") as file:
                     json.dump(payload, file, ensure_ascii=False, indent=2)
@@ -554,6 +585,7 @@ class BudgetApp(tk.Tk):
 
         try:
             imported_dark_mode = self.dark_mode_var.get()
+            imported_font_size = self.table_font_size_var.get()
             if path.lower().endswith(".csv"):
                 with open(path, "r", encoding="utf-8", newline="") as file:
                     reader = csv.DictReader(file)
@@ -565,6 +597,7 @@ class BudgetApp(tk.Tk):
                     cols = payload.get("columns", DEFAULT_COLUMNS.copy())
                     rows = payload.get("items", [])
                     imported_dark_mode = payload.get("settings", {}).get("dark_mode", imported_dark_mode)
+                    imported_font_size = payload.get("settings", {}).get("table_font_size", imported_font_size)
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -583,6 +616,7 @@ class BudgetApp(tk.Tk):
                 self.items.append(fixed)
 
             self.dark_mode_var.set(bool(imported_dark_mode))
+            self.table_font_size_var.set(max(8, min(22, int(imported_font_size))))
             self._apply_theme()
             self._rebuild_columns()
             messagebox.showinfo("Import", "Budget blev importeret.")
@@ -603,7 +637,10 @@ class BudgetApp(tk.Tk):
             payload = {
                 "columns": self.columns,
                 "items": self.items,
-                "settings": {"dark_mode": self.dark_mode_var.get()},
+                "settings": {
+                    "dark_mode": self.dark_mode_var.get(),
+                    "table_font_size": self.table_font_size_var.get(),
+                },
             }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
@@ -619,6 +656,7 @@ class BudgetApp(tk.Tk):
             cols = payload.get("columns", DEFAULT_COLUMNS.copy())
             rows = payload.get("items", [])
             dark_mode = payload.get("settings", {}).get("dark_mode", False)
+            table_font_size = payload.get("settings", {}).get("table_font_size", 9)
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -629,12 +667,14 @@ class BudgetApp(tk.Tk):
             self.columns = cols
             self.items = rows
             self.dark_mode_var.set(bool(dark_mode))
+            self.table_font_size_var.set(max(8, min(22, int(table_font_size))))
             self._apply_theme()
             self._rebuild_columns()
         except Exception:
             self.columns = DEFAULT_COLUMNS.copy()
             self.items = []
             self.dark_mode_var.set(False)
+            self.table_font_size_var.set(9)
             self._apply_theme()
             self._rebuild_columns()
 
