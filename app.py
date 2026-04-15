@@ -17,10 +17,21 @@ BOLD_TRANS = str.maketrans(
 )
 
 
+def apply_app_icon(window):
+    if not ICON_FILE.exists():
+        return
+
+    try:
+        window.iconbitmap(default=str(ICON_FILE))
+    except tk.TclError:
+        pass
+
+
 class DatePickerDialog(tk.Toplevel):
     def __init__(self, parent, initial_value=""):
         super().__init__(parent)
         self.title("Vælg udløbsdato")
+        apply_app_icon(self)
         self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
@@ -88,6 +99,7 @@ class BudgetItemDialog(tk.Toplevel):
     def __init__(self, parent, columns, initial_values=None):
         super().__init__(parent)
         self.title("Tilføj/rediger post")
+        apply_app_icon(self)
         self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
@@ -194,7 +206,7 @@ class BudgetApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(APP_TITLE)
-        self._set_window_icon()
+        apply_app_icon(self)
         self.geometry("980x620")
         self.minsize(860, 520)
 
@@ -211,17 +223,6 @@ class BudgetApp(tk.Tk):
         self._load_local_data()
         self._apply_theme()
         self.bind_all("<Button-1>", self._on_global_click, add="+")
-
-    def _set_window_icon(self):
-        if ICON_FILE.exists():
-            try:
-                self.iconbitmap(default=str(ICON_FILE))
-                return
-            except tk.TclError:
-                pass
-
-        self._empty_icon = tk.PhotoImage(width=1, height=1)
-        self.iconphoto(True, self._empty_icon)
 
     def _create_menu(self):
         menu = tk.Menu(self)
