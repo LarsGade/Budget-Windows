@@ -1,6 +1,7 @@
 import csv
 import json
 import tkinter as tk
+import tkinter.font as tkfont
 from datetime import date, datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -12,10 +13,15 @@ METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
 CUSTOM_METHOD_LABEL = "Andet"
 DATA_FILE = Path("budget_data.json")
 ICON_FILE = Path("app.ico")
-BOLD_TRANS = str.maketrans(
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-    "𝗔𝗕𝗖𝗗𝗘𝗙𝗚𝗛𝗜𝗝𝗞𝗟𝗠𝗡𝗢𝗣𝗤𝗥𝗦𝗧𝗨𝗩𝗪𝗫𝗬𝗭𝗮𝗯𝗰𝗱𝗲𝗳𝗴𝗵𝗶𝗷𝗸𝗹𝗺𝗻𝗼𝗽𝗾𝗿𝘀𝘁𝘂𝘃𝘄𝘅𝘺𝘇𝟬𝟭𝟮𝟯𝟰𝟱𝟲𝟳𝟴𝟵",
-)
+
+
+def get_windows_ui_font(window):
+    preferred = ("Segoe UI Variable Text", "Segoe UI")
+    available = set(tkfont.families(window))
+    for family in preferred:
+        if family in available:
+            return family
+    return "TkDefaultFont"
 
 
 def apply_app_icon(window):
@@ -266,6 +272,7 @@ class BudgetApp(tk.Tk):
         self.scrollbar = None
         self.sort_column = "Post"
         self.sort_reverse = False
+        self.ui_font_family = get_windows_ui_font(self)
 
         self._create_menu()
         self._build_ui()
@@ -327,14 +334,14 @@ class BudgetApp(tk.Tk):
         self.credit_label = tk.Label(
             self,
             text="Udviklet af Lars Gade",
-            font=("Segoe UI", 8),
+            font=(self.ui_font_family, 8),
             fg="#7a7a7a",
             borderwidth=0,
             padx=0,
             pady=0,
         )
         self.credit_label.place(relx=0.0, rely=1.0, x=6, y=-4, anchor="sw")
-        self.total_label = ttk.Label(total_wrap, text="0 kr.", font=("Segoe UI", 16, "bold"))
+        self.total_label = ttk.Label(total_wrap, text="0 kr.", font=(self.ui_font_family, 16, "bold"))
         self.total_label.pack(side="right")
 
     def _apply_column_sizes(self):
@@ -373,8 +380,11 @@ class BudgetApp(tk.Tk):
             credit_fg = "#a8a8a8" if self.dark_mode_var.get() else "#7a7a7a"
             self.credit_label.configure(bg=bg, fg=credit_fg)
         self.style.configure("TFrame", background=bg)
-        self.style.configure("TLabel", background=bg, foreground=fg)
-        self.style.configure("TButton", padding=6)
+        self.style.configure("TLabel", background=bg, foreground=fg, font=(self.ui_font_family, 10))
+        self.style.configure("TButton", padding=6, font=(self.ui_font_family, 10))
+        self.style.configure("TEntry", font=(self.ui_font_family, 10))
+        self.style.configure("TCombobox", font=(self.ui_font_family, 10))
+        self.style.configure("TSpinbox", font=(self.ui_font_family, 10))
 
         self.style.configure(
             "Treeview",
@@ -383,10 +393,15 @@ class BudgetApp(tk.Tk):
             fieldbackground=odd,
             rowheight=max(24, self.table_font_size_var.get() + 14),
             bordercolor=heading_bg,
-            font=("Segoe UI", self.table_font_size_var.get()),
+            font=(self.ui_font_family, self.table_font_size_var.get()),
         )
         self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
-        self.style.configure("Treeview.Heading", background=heading_bg, foreground=fg)
+        self.style.configure(
+            "Treeview.Heading",
+            background=heading_bg,
+            foreground=fg,
+            font=(self.ui_font_family, 10, "bold"),
+        )
         heading_hover_color = "#000000" if self.dark_mode_var.get() else fg
         self.style.map(
             "Treeview.Heading",
@@ -397,13 +412,13 @@ class BudgetApp(tk.Tk):
             "oddrow",
             background=odd,
             foreground=fg,
-            font=("Segoe UI", self.table_font_size_var.get()),
+            font=(self.ui_font_family, self.table_font_size_var.get()),
         )
         self.tree.tag_configure(
             "evenrow",
             background=even,
             foreground=fg,
-            font=("Segoe UI", self.table_font_size_var.get()),
+            font=(self.ui_font_family, self.table_font_size_var.get()),
         )
 
         if self.indstillinger_menu is not None:
@@ -524,7 +539,7 @@ class BudgetApp(tk.Tk):
                 fg="#003b00",
                 padx=10,
                 pady=5,
-                font=("Segoe UI", 9, "bold"),
+                font=(self.ui_font_family, 9, "bold"),
                 anchor="e",
             )
             label.pack(side="top", anchor="e", pady=(0, 4))
@@ -587,7 +602,7 @@ class BudgetApp(tk.Tk):
 
     @staticmethod
     def _format_post_bold(text):
-        return str(text).translate(BOLD_TRANS)
+        return str(text)
 
     def add_item(self):
         dlg = BudgetItemDialog(self, self.columns)
