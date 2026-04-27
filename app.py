@@ -267,12 +267,15 @@ class BudgetApp(tk.Tk):
         self.items = []
         self.dark_mode_var = tk.BooleanVar(value=False)
         self.table_font_size_var = tk.IntVar(value=9)
+        self.heading_font_size_var = tk.IntVar(value=10)
+        self.post_bold_var = tk.BooleanVar(value=False)
         self.style = ttk.Style(self)
         self.indstillinger_menu = None
         self.scrollbar = None
         self.sort_column = "Post"
         self.sort_reverse = False
-        self.ui_font_family = get_windows_ui_font(self)
+        self.default_ui_font_family = get_windows_ui_font(self)
+        self.app_font_family = self.default_ui_font_family
 
         self._create_menu()
         self._build_ui()
@@ -295,6 +298,16 @@ class BudgetApp(tk.Tk):
             command=self.toggle_dark_mode,
         )
         self.indstillinger_menu.add_command(label="Tekststørrelse i skema...", command=self.change_table_font_size)
+        self.indstillinger_menu.add_command(
+            label="Skriftstørrelse på kolonneoverskrifter...",
+            command=self.change_heading_font_size,
+        )
+        self.indstillinger_menu.add_command(label="App-font...", command=self.change_app_font)
+        self.indstillinger_menu.add_checkbutton(
+            label="Fed tekst i 'Post'-kolonnen",
+            variable=self.post_bold_var,
+            command=self.toggle_post_bold,
+        )
         self.indstillinger_menu.add_separator()
         self.indstillinger_menu.add_command(label="Nulstil data", command=self.reset_data)
 
@@ -334,14 +347,14 @@ class BudgetApp(tk.Tk):
         self.credit_label = tk.Label(
             self,
             text="Udviklet af Lars Gade",
-            font=(self.ui_font_family, 8),
+            font=(self.app_font_family, 8),
             fg="#7a7a7a",
             borderwidth=0,
             padx=0,
             pady=0,
         )
         self.credit_label.place(relx=0.0, rely=1.0, x=6, y=-4, anchor="sw")
-        self.total_label = ttk.Label(total_wrap, text="0 kr.", font=(self.ui_font_family, 16, "bold"))
+        self.total_label = ttk.Label(total_wrap, text="0 kr.", font=(self.app_font_family, 16, "bold"))
         self.total_label.pack(side="right")
 
     def _apply_column_sizes(self):
@@ -378,13 +391,15 @@ class BudgetApp(tk.Tk):
         self.configure(bg=bg)
         if hasattr(self, "credit_label"):
             credit_fg = "#a8a8a8" if self.dark_mode_var.get() else "#7a7a7a"
-            self.credit_label.configure(bg=bg, fg=credit_fg)
+            self.credit_label.configure(bg=bg, fg=credit_fg, font=(self.app_font_family, 8))
+        if hasattr(self, "total_label"):
+            self.total_label.configure(font=(self.app_font_family, 16, "bold"))
         self.style.configure("TFrame", background=bg)
-        self.style.configure("TLabel", background=bg, foreground=fg, font=(self.ui_font_family, 10))
-        self.style.configure("TButton", padding=6, font=(self.ui_font_family, 10))
-        self.style.configure("TEntry", font=(self.ui_font_family, 10))
-        self.style.configure("TCombobox", font=(self.ui_font_family, 10))
-        self.style.configure("TSpinbox", font=(self.ui_font_family, 10))
+        self.style.configure("TLabel", background=bg, foreground=fg, font=(self.app_font_family, 10))
+        self.style.configure("TButton", padding=6, font=(self.app_font_family, 10))
+        self.style.configure("TEntry", font=(self.app_font_family, 10))
+        self.style.configure("TCombobox", font=(self.app_font_family, 10))
+        self.style.configure("TSpinbox", font=(self.app_font_family, 10))
 
         self.style.configure(
             "Treeview",
@@ -393,14 +408,14 @@ class BudgetApp(tk.Tk):
             fieldbackground=odd,
             rowheight=max(24, self.table_font_size_var.get() + 14),
             bordercolor=heading_bg,
-            font=(self.ui_font_family, self.table_font_size_var.get()),
+            font=(self.app_font_family, self.table_font_size_var.get()),
         )
         self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
         self.style.configure(
             "Treeview.Heading",
             background=heading_bg,
             foreground=fg,
-            font=(self.ui_font_family, 10, "bold"),
+            font=(self.app_font_family, self.heading_font_size_var.get(), "bold"),
         )
         heading_hover_color = "#000000" if self.dark_mode_var.get() else fg
         self.style.map(
@@ -412,13 +427,13 @@ class BudgetApp(tk.Tk):
             "oddrow",
             background=odd,
             foreground=fg,
-            font=(self.ui_font_family, self.table_font_size_var.get()),
+            font=(self.app_font_family, self.table_font_size_var.get()),
         )
         self.tree.tag_configure(
             "evenrow",
             background=even,
             foreground=fg,
-            font=(self.ui_font_family, self.table_font_size_var.get()),
+            font=(self.app_font_family, self.table_font_size_var.get()),
         )
 
         if self.indstillinger_menu is not None:
@@ -442,6 +457,48 @@ class BudgetApp(tk.Tk):
 
         self.table_font_size_var.set(selected_size)
         self._apply_theme()
+        self._refresh_table()
+
+    def change_heading_font_size(self):
+        selected_size = simpledialog.askinteger(
+            "Kolonneoverskrifter",
+            "Vælg tekststørrelse for kolonneoverskrifter (8-24):",
+            parent=self,
+            minvalue=8,
+            maxvalue=24,
+            initialvalue=self.heading_font_size_var.get(),
+        )
+        if selected_size is None:
+            return
+
+        self.heading_font_size_var.set(selected_size)
+        self._apply_theme()
+        self._refresh_table()
+
+    def change_app_font(self):
+        available_fonts = sorted(set(tkfont.families(self)))
+        selected_font = simpledialog.askstring(
+            "App-font",
+            "Skriv font-navn til appen (fx Segoe UI, Arial, Calibri):",
+            parent=self,
+            initialvalue=self.app_font_family,
+        )
+        if selected_font is None:
+            return
+
+        selected_font = selected_font.strip()
+        if not selected_font:
+            return
+
+        if selected_font not in available_fonts:
+            messagebox.showerror("Fejl", f"Fonten '{selected_font}' findes ikke på systemet.")
+            return
+
+        self.app_font_family = selected_font
+        self._apply_theme()
+        self._refresh_table()
+
+    def toggle_post_bold(self):
         self._refresh_table()
 
     def _on_tree_scroll(self, first, last):
@@ -518,7 +575,7 @@ class BudgetApp(tk.Tk):
                 if col == "Beløb":
                     value = self._format_dkk(value)
                 elif col == "Post":
-                    value = self._format_post_bold(value)
+                    value = self._format_post_bold(value, self.post_bold_var.get())
                 row_values.append(value)
 
             tag = "evenrow" if i % 2 else "oddrow"
@@ -539,7 +596,7 @@ class BudgetApp(tk.Tk):
                 fg="#003b00",
                 padx=10,
                 pady=5,
-                font=(self.ui_font_family, 9, "bold"),
+                font=(self.app_font_family, 9, "bold"),
                 anchor="e",
             )
             label.pack(side="top", anchor="e", pady=(0, 4))
@@ -601,8 +658,21 @@ class BudgetApp(tk.Tk):
         return f"{amount:,}".replace(",", ".") + " kr."
 
     @staticmethod
-    def _format_post_bold(text):
-        return str(text)
+    def _format_post_bold(text, as_bold=False):
+        plain = str(text)
+        if not as_bold:
+            return plain
+
+        bold_map = {
+            "A": "𝗔", "B": "𝗕", "C": "𝗖", "D": "𝗗", "E": "𝗘", "F": "𝗙", "G": "𝗚", "H": "𝗛", "I": "𝗜", "J": "𝗝",
+            "K": "𝗞", "L": "𝗟", "M": "𝗠", "N": "𝗡", "O": "𝗢", "P": "𝗣", "Q": "𝗤", "R": "𝗥", "S": "𝗦", "T": "𝗧",
+            "U": "𝗨", "V": "𝗩", "W": "𝗪", "X": "𝗫", "Y": "𝗬", "Z": "𝗭",
+            "a": "𝗮", "b": "𝗯", "c": "𝗰", "d": "𝗱", "e": "𝗲", "f": "𝗳", "g": "𝗴", "h": "𝗵", "i": "𝗶", "j": "𝗷",
+            "k": "𝗸", "l": "𝗹", "m": "𝗺", "n": "𝗻", "o": "𝗼", "p": "𝗽", "q": "𝗾", "r": "𝗿", "s": "𝘀", "t": "𝘁",
+            "u": "𝘂", "v": "𝘃", "w": "𝘄", "x": "𝘅", "y": "𝘆", "z": "𝘇",
+            "0": "𝟬", "1": "𝟭", "2": "𝟮", "3": "𝟯", "4": "𝟰", "5": "𝟱", "6": "𝟲", "7": "𝟳", "8": "𝟴", "9": "𝟵",
+        }
+        return "".join(bold_map.get(ch, ch) for ch in plain)
 
     def add_item(self):
         dlg = BudgetItemDialog(self, self.columns)
@@ -699,6 +769,9 @@ class BudgetApp(tk.Tk):
                     "settings": {
                         "dark_mode": self.dark_mode_var.get(),
                         "table_font_size": self.table_font_size_var.get(),
+                        "heading_font_size": self.heading_font_size_var.get(),
+                        "app_font_family": self.app_font_family,
+                        "post_bold": self.post_bold_var.get(),
                     },
                 }
                 with open(path, "w", encoding="utf-8") as file:
@@ -718,6 +791,9 @@ class BudgetApp(tk.Tk):
         try:
             imported_dark_mode = self.dark_mode_var.get()
             imported_font_size = self.table_font_size_var.get()
+            imported_heading_size = self.heading_font_size_var.get()
+            imported_app_font = self.app_font_family
+            imported_post_bold = self.post_bold_var.get()
             if path.lower().endswith(".csv"):
                 with open(path, "r", encoding="utf-8", newline="") as file:
                     reader = csv.DictReader(file)
@@ -730,6 +806,9 @@ class BudgetApp(tk.Tk):
                     rows = payload.get("items", [])
                     imported_dark_mode = payload.get("settings", {}).get("dark_mode", imported_dark_mode)
                     imported_font_size = payload.get("settings", {}).get("table_font_size", imported_font_size)
+                    imported_heading_size = payload.get("settings", {}).get("heading_font_size", imported_heading_size)
+                    imported_app_font = payload.get("settings", {}).get("app_font_family", imported_app_font)
+                    imported_post_bold = payload.get("settings", {}).get("post_bold", imported_post_bold)
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -749,6 +828,12 @@ class BudgetApp(tk.Tk):
 
             self.dark_mode_var.set(bool(imported_dark_mode))
             self.table_font_size_var.set(max(8, min(22, int(imported_font_size))))
+            self.heading_font_size_var.set(max(8, min(24, int(imported_heading_size))))
+            if imported_app_font in set(tkfont.families(self)):
+                self.app_font_family = imported_app_font
+            else:
+                self.app_font_family = self.default_ui_font_family
+            self.post_bold_var.set(bool(imported_post_bold))
             self._apply_theme()
             self._rebuild_columns()
             messagebox.showinfo("Import", "Budget blev importeret.")
@@ -772,6 +857,9 @@ class BudgetApp(tk.Tk):
                 "settings": {
                     "dark_mode": self.dark_mode_var.get(),
                     "table_font_size": self.table_font_size_var.get(),
+                    "heading_font_size": self.heading_font_size_var.get(),
+                    "app_font_family": self.app_font_family,
+                    "post_bold": self.post_bold_var.get(),
                 },
             }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -789,6 +877,9 @@ class BudgetApp(tk.Tk):
             rows = payload.get("items", [])
             dark_mode = payload.get("settings", {}).get("dark_mode", False)
             table_font_size = payload.get("settings", {}).get("table_font_size", 9)
+            heading_font_size = payload.get("settings", {}).get("heading_font_size", 10)
+            app_font_family = payload.get("settings", {}).get("app_font_family", self.default_ui_font_family)
+            post_bold = payload.get("settings", {}).get("post_bold", False)
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -800,6 +891,12 @@ class BudgetApp(tk.Tk):
             self.items = rows
             self.dark_mode_var.set(bool(dark_mode))
             self.table_font_size_var.set(max(8, min(22, int(table_font_size))))
+            self.heading_font_size_var.set(max(8, min(24, int(heading_font_size))))
+            if app_font_family in set(tkfont.families(self)):
+                self.app_font_family = app_font_family
+            else:
+                self.app_font_family = self.default_ui_font_family
+            self.post_bold_var.set(bool(post_bold))
             self._apply_theme()
             self._rebuild_columns()
         except Exception:
@@ -807,6 +904,9 @@ class BudgetApp(tk.Tk):
             self.items = []
             self.dark_mode_var.set(False)
             self.table_font_size_var.set(9)
+            self.heading_font_size_var.set(10)
+            self.app_font_family = self.default_ui_font_family
+            self.post_bold_var.set(False)
             self._apply_theme()
             self._rebuild_columns()
 
