@@ -408,7 +408,11 @@ class BudgetApp(tk.Tk):
             fieldbackground=odd,
             rowheight=max(24, self.table_font_size_var.get() + 14),
             bordercolor=heading_bg,
-            font=(self.app_font_family, self.table_font_size_var.get()),
+            font=(
+                self.app_font_family,
+                self.table_font_size_var.get(),
+                "bold" if self.post_bold_var.get() else "normal",
+            ),
         )
         self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
         self.style.configure(
@@ -427,13 +431,21 @@ class BudgetApp(tk.Tk):
             "oddrow",
             background=odd,
             foreground=fg,
-            font=(self.app_font_family, self.table_font_size_var.get()),
+            font=(
+                self.app_font_family,
+                self.table_font_size_var.get(),
+                "bold" if self.post_bold_var.get() else "normal",
+            ),
         )
         self.tree.tag_configure(
             "evenrow",
             background=even,
             foreground=fg,
-            font=(self.app_font_family, self.table_font_size_var.get()),
+            font=(
+                self.app_font_family,
+                self.table_font_size_var.get(),
+                "bold" if self.post_bold_var.get() else "normal",
+            ),
         )
 
         if self.indstillinger_menu is not None:
@@ -574,8 +586,6 @@ class BudgetApp(tk.Tk):
                 value = item.get(col, "")
                 if col == "Beløb":
                     value = self._format_dkk(value)
-                elif col == "Post":
-                    value = self._format_post_bold(value, self.post_bold_var.get())
                 row_values.append(value)
 
             tag = "evenrow" if i % 2 else "oddrow"
@@ -656,23 +666,6 @@ class BudgetApp(tk.Tk):
         except ValueError:
             amount = 0
         return f"{amount:,}".replace(",", ".") + " kr."
-
-    @staticmethod
-    def _format_post_bold(text, as_bold=False):
-        plain = str(text)
-        if not as_bold:
-            return plain
-
-        bold_map = {
-            "A": "𝗔", "B": "𝗕", "C": "𝗖", "D": "𝗗", "E": "𝗘", "F": "𝗙", "G": "𝗚", "H": "𝗛", "I": "𝗜", "J": "𝗝",
-            "K": "𝗞", "L": "𝗟", "M": "𝗠", "N": "𝗡", "O": "𝗢", "P": "𝗣", "Q": "𝗤", "R": "𝗥", "S": "𝗦", "T": "𝗧",
-            "U": "𝗨", "V": "𝗩", "W": "𝗪", "X": "𝗫", "Y": "𝗬", "Z": "𝗭",
-            "a": "𝗮", "b": "𝗯", "c": "𝗰", "d": "𝗱", "e": "𝗲", "f": "𝗳", "g": "𝗴", "h": "𝗵", "i": "𝗶", "j": "𝗷",
-            "k": "𝗸", "l": "𝗹", "m": "𝗺", "n": "𝗻", "o": "𝗼", "p": "𝗽", "q": "𝗾", "r": "𝗿", "s": "𝘀", "t": "𝘁",
-            "u": "𝘂", "v": "𝘃", "w": "𝘄", "x": "𝘅", "y": "𝘆", "z": "𝘇",
-            "0": "𝟬", "1": "𝟭", "2": "𝟮", "3": "𝟯", "4": "𝟰", "5": "𝟱", "6": "𝟲", "7": "𝟳", "8": "𝟴", "9": "𝟵",
-        }
-        return "".join(bold_map.get(ch, ch) for ch in plain)
 
     def add_item(self):
         dlg = BudgetItemDialog(self, self.columns)
