@@ -1,5 +1,7 @@
 import csv
 import json
+import os
+import shutil
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
@@ -12,9 +14,26 @@ DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
 EXPIRY_COLUMN = "Udløber"
 METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
 CUSTOM_METHOD_LABEL = "Andet"
-BASE_DIR = Path(__file__).resolve().parent
-DATA_FILE = BASE_DIR / "budget_data.json"
-ICON_FILE = BASE_DIR / "app.ico"
+def get_app_base_dir():
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def get_data_dir():
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return Path(appdata) / "Budget"
+        return Path.home() / "AppData" / "Roaming" / "Budget"
+    return Path.home() / ".budget"
+
+
+APP_BASE_DIR = get_app_base_dir()
+DATA_DIR = get_data_dir()
+DATA_FILE = DATA_DIR / "budget_data.json"
+LEGACY_DATA_FILE = APP_BASE_DIR / "budget_data.json"
+ICON_FILE = APP_BASE_DIR / "app.ico"
 
 
 def get_windows_ui_font(window):
@@ -954,6 +973,13 @@ class BudgetApp(tk.Tk):
         self.destroy()
 
     def _load_local_data(self):
+        if not DATA_FILE.exists() and LEGACY_DATA_FILE.exists():
+            try:
+                DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(LEGACY_DATA_FILE, DATA_FILE)
+            except Exception:
+                pass
+
         if not DATA_FILE.exists():
             self._refresh_table()
             return
