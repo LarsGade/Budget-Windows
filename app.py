@@ -323,7 +323,10 @@ class BudgetApp(tk.Tk):
             command=self.toggle_dark_mode,
         )
         self.indstillinger_menu.add_command(label="Skrifttype i app...", command=self.change_app_font_family)
-        self.indstillinger_menu.add_command(label="Skrifttype pr. kolonne...", command=self.change_column_font_family)
+        self.indstillinger_menu.add_command(
+            label="Skrifttype for kolonneoverskrift...",
+            command=self.change_column_font_family,
+        )
         self.indstillinger_menu.add_command(label="Tekststørrelse i skema...", command=self.change_table_font_size)
         self.indstillinger_menu.add_command(
             label="Skriftstørrelse i kolonneoverskrifter...",
@@ -565,6 +568,12 @@ class BudgetApp(tk.Tk):
             return
 
         self.column_font_families[chosen_column] = normalized
+        messagebox.showinfo(
+            "Kolonneskrifttype",
+            "Skrifttypen er sat for kolonneoverskriften.\n"
+            "Tkinter tillader ikke forskellige skrifttyper pr. celle i samme tabelkolonne.",
+            parent=self,
+        )
         self._configure_tree_headings()
         self._refresh_table()
 
