@@ -1,6 +1,7 @@
 import csv
 import json
 import os
+import re
 import shutil
 import sys
 import tkinter as tk
@@ -690,14 +691,22 @@ class BudgetApp(tk.Tk):
             }
             column_font_family = self.column_font_families.get(col)
             if column_font_family:
-                style_name = f"Heading_{col}".replace(" ", "_").replace("-", "_") + ".Treeview.Heading"
-                self.style.configure(
-                    style_name,
-                    background=self.heading_bg,
-                    foreground=self.heading_fg,
-                    font=(column_font_family, self.heading_font_size_var.get(), "bold"),
-                )
-                heading_options["style"] = style_name
+                safe_col_name = re.sub(r"[^0-9A-Za-z_]", "_", str(col))
+                if not safe_col_name:
+                    safe_col_name = "Column"
+                if safe_col_name[0].isdigit():
+                    safe_col_name = f"Col_{safe_col_name}"
+                style_name = f"Heading_{safe_col_name}.Treeview.Heading"
+                try:
+                    self.style.configure(
+                        style_name,
+                        background=self.heading_bg,
+                        foreground=self.heading_fg,
+                        font=(column_font_family, self.heading_font_size_var.get(), "bold"),
+                    )
+                    heading_options["style"] = style_name
+                except tk.TclError:
+                    heading_options.pop("style", None)
             try:
                 self.tree.heading(col, **heading_options)
             except tk.TclError:
@@ -1059,15 +1068,12 @@ class BudgetApp(tk.Tk):
                     pass
         except Exception as exc:
             print(f"Kunne ikke indlæse data fra {DATA_FILE}: {exc}", file=sys.stderr)
-            self.columns = DEFAULT_COLUMNS.copy()
-            self.items = []
-            self.dark_mode_var.set(False)
-            self.table_font_size_var.set(9)
-            self.heading_font_size_var.set(10)
-            self.ui_font_family = get_windows_ui_font(self)
-            self.column_font_families = {}
-            self._apply_theme()
-            self._rebuild_columns()
+            # Bevar eksisterende data i hukommelsen for at undgå datatab.
+            try:
+                self._apply_theme()
+                self._refresh_table()
+            except Exception:
+                pass
         finally:
             self.auto_save_enabled = True
 
