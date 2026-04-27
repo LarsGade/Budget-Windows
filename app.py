@@ -903,6 +903,30 @@ class BudgetApp(tk.Tk):
     def _save_local_data(self):
         try:
             DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+            column_widths = {}
+            if hasattr(self, "tree"):
+                for col in self.columns:
+                    try:
+                        width = self.tree.column(col, "width")
+                        column_widths[col] = max(40, int(width))
+                    except (TypeError, ValueError, tk.TclError):
+                        continue
+
+            tree_yview = 0.0
+            if hasattr(self, "tree"):
+                try:
+                    tree_yview = float(self.tree.yview()[0])
+                except (TypeError, ValueError, IndexError, tk.TclError):
+                    tree_yview = 0.0
+
+            window_geometry = ""
+            window_state = "normal"
+            try:
+                window_geometry = self.geometry()
+                window_state = self.state()
+            except tk.TclError:
+                pass
+
             payload = {
                 "columns": self.columns,
                 "items": self.items,
@@ -912,13 +936,13 @@ class BudgetApp(tk.Tk):
                     "heading_font_size": self.heading_font_size_var.get(),
                     "app_font_family": self.ui_font_family,
                     "column_font_families": self.column_font_families,
-                    "window_geometry": self.geometry(),
-                    "window_state": self.state(),
+                    "window_geometry": window_geometry,
+                    "window_state": window_state,
                     "sort_column": self.sort_column,
                     "sort_reverse": self.sort_reverse,
                     "selected_index": self._selected_index(),
-                    "tree_yview": self.tree.yview()[0] if hasattr(self, "tree") else 0.0,
-                    "column_widths": {col: int(self.tree.column(col, "width")) for col in self.columns} if hasattr(self, "tree") else {},
+                    "tree_yview": tree_yview,
+                    "column_widths": column_widths,
                 },
             }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
