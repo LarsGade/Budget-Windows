@@ -298,6 +298,7 @@ class BudgetApp(tk.Tk):
         self.column_font_families = {}
         self.heading_bg = "#dcdcdc"
         self.heading_fg = "#101010"
+        self.auto_save_enabled = True
 
         self._create_menu()
         self._build_ui()
@@ -666,7 +667,8 @@ class BudgetApp(tk.Tk):
             )
             label.pack(side="top", anchor="e", pady=(0, 4))
 
-        self._save_local_data()
+        if self.auto_save_enabled:
+            self._save_local_data()
 
     def _rebuild_columns(self):
         self.tree["columns"] = self.columns
@@ -964,7 +966,9 @@ class BudgetApp(tk.Tk):
                     "column_widths": column_widths,
                 },
             }
-            DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp_file = DATA_FILE.with_suffix(".tmp")
+            tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp_file.replace(DATA_FILE)
         except Exception as exc:
             print(f"Kunne ikke gemme data til {DATA_FILE}: {exc}", file=sys.stderr)
 
@@ -973,6 +977,7 @@ class BudgetApp(tk.Tk):
         self.destroy()
 
     def _load_local_data(self):
+        self.auto_save_enabled = False
         if not DATA_FILE.exists() and LEGACY_DATA_FILE.exists():
             try:
                 DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -982,6 +987,7 @@ class BudgetApp(tk.Tk):
 
         if not DATA_FILE.exists():
             self._refresh_table()
+            self.auto_save_enabled = True
             return
 
         try:
@@ -1051,7 +1057,8 @@ class BudgetApp(tk.Tk):
                     self.state(str(window_state).lower())
                 except tk.TclError:
                     pass
-        except Exception:
+        except Exception as exc:
+            print(f"Kunne ikke indlæse data fra {DATA_FILE}: {exc}", file=sys.stderr)
             self.columns = DEFAULT_COLUMNS.copy()
             self.items = []
             self.dark_mode_var.set(False)
@@ -1061,6 +1068,8 @@ class BudgetApp(tk.Tk):
             self.column_font_families = {}
             self._apply_theme()
             self._rebuild_columns()
+        finally:
+            self.auto_save_enabled = True
 
 
 if __name__ == "__main__":
