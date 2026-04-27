@@ -910,8 +910,12 @@ class BudgetApp(tk.Tk):
                     "app_font_family": self.ui_font_family,
                     "column_font_families": self.column_font_families,
                     "window_geometry": self.geometry(),
+                    "window_state": self.state(),
                     "sort_column": self.sort_column,
                     "sort_reverse": self.sort_reverse,
+                    "selected_index": self._selected_index(),
+                    "tree_yview": self.tree.yview()[0] if hasattr(self, "tree") else 0.0,
+                    "column_widths": {col: int(self.tree.column(col, "width")) for col in self.columns} if hasattr(self, "tree") else {},
                 },
             }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -937,8 +941,12 @@ class BudgetApp(tk.Tk):
             app_font_family = payload.get("settings", {}).get("app_font_family", get_windows_ui_font(self))
             column_font_families = payload.get("settings", {}).get("column_font_families", {})
             window_geometry = payload.get("settings", {}).get("window_geometry", "")
+            window_state = payload.get("settings", {}).get("window_state", "normal")
             sort_column = payload.get("settings", {}).get("sort_column", "Post")
             sort_reverse = bool(payload.get("settings", {}).get("sort_reverse", False))
+            selected_index = payload.get("settings", {}).get("selected_index", None)
+            tree_yview = payload.get("settings", {}).get("tree_yview", 0.0)
+            column_widths = payload.get("settings", {}).get("column_widths", {})
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -966,6 +974,30 @@ class BudgetApp(tk.Tk):
                 self.geometry(window_geometry)
             self._apply_theme()
             self._rebuild_columns()
+            for col, width in dict(column_widths).items():
+                if col in self.columns:
+                    try:
+                        self.tree.column(col, width=max(40, int(width)))
+                    except (TypeError, ValueError):
+                        continue
+            if selected_index is not None:
+                try:
+                    idx = int(selected_index)
+                    if 0 <= idx < len(self.items):
+                        self.tree.selection_set(str(idx))
+                        self.tree.focus(str(idx))
+                        self.tree.see(str(idx))
+                except (TypeError, ValueError):
+                    pass
+            try:
+                self.tree.yview_moveto(max(0.0, min(1.0, float(tree_yview))))
+            except (TypeError, ValueError):
+                pass
+            if str(window_state).lower() in {"zoomed", "normal"}:
+                try:
+                    self.state(str(window_state).lower())
+                except tk.TclError:
+                    pass
         except Exception:
             self.columns = DEFAULT_COLUMNS.copy()
             self.items = []
