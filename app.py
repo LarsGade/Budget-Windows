@@ -1,5 +1,6 @@
 import csv
 import json
+import sys
 import tkinter as tk
 import tkinter.font as tkfont
 from datetime import date, datetime
@@ -11,8 +12,9 @@ DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
 EXPIRY_COLUMN = "Udløber"
 METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
 CUSTOM_METHOD_LABEL = "Andet"
-DATA_FILE = Path("budget_data.json")
-ICON_FILE = Path("app.ico")
+BASE_DIR = Path(__file__).resolve().parent
+DATA_FILE = BASE_DIR / "budget_data.json"
+ICON_FILE = BASE_DIR / "app.ico"
 
 
 def get_windows_ui_font(window):
@@ -900,6 +902,7 @@ class BudgetApp(tk.Tk):
 
     def _save_local_data(self):
         try:
+            DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
             payload = {
                 "columns": self.columns,
                 "items": self.items,
@@ -919,8 +922,8 @@ class BudgetApp(tk.Tk):
                 },
             }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"Kunne ikke gemme data til {DATA_FILE}: {exc}", file=sys.stderr)
 
     def _on_app_close(self):
         self._save_local_data()
