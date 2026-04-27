@@ -272,6 +272,10 @@ class BudgetApp(tk.Tk):
         self.style = ttk.Style(self)
         self.indstillinger_menu = None
         self.scrollbar = None
+        self.post_tree = None
+        self.table_frame = None
+        self._syncing_selection = False
+        self._syncing_scroll = False
         self.sort_column = "Post"
         self.sort_reverse = False
         self.default_ui_font_family = get_windows_ui_font(self)
@@ -328,14 +332,21 @@ class BudgetApp(tk.Tk):
         self.reminder_frame = ttk.Frame(btns)
         self.reminder_frame.pack(side="right", anchor="ne")
 
-        table_frame = ttk.Frame(self.root_frame)
-        table_frame.pack(fill="both", expand=True)
+        self.table_frame = ttk.Frame(self.root_frame)
+        self.table_frame.pack(fill="both", expand=True)
 
-        self.tree = ttk.Treeview(table_frame, columns=self.columns, show="headings", selectmode="browse")
+        self.post_tree = ttk.Treeview(self.table_frame, columns=("Post",), show="headings", selectmode="browse")
+        self.post_tree.pack(side="left", fill="y")
+
+        visible_columns = [col for col in self.columns if col != "Post"]
+        self.tree = ttk.Treeview(self.table_frame, columns=visible_columns, show="headings", selectmode="browse")
         self.tree.pack(side="left", fill="both", expand=True)
 
-        self.scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=self._on_tree_scroll)
+        self.scrollbar = ttk.Scrollbar(self.table_frame, orient="vertical", command=self._on_scrollbar_scroll)
+        self.tree.configure(yscrollcommand=self._on_main_tree_scroll)
+        self.post_tree.configure(yscrollcommand=self._on_post_tree_scroll)
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_tree_selection(self.tree))
+        self.post_tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_tree_selection(self.post_tree))
 
         self._configure_tree_headings()
 
@@ -358,7 +369,12 @@ class BudgetApp(tk.Tk):
         self.total_label.pack(side="right")
 
     def _apply_column_sizes(self):
+        if self.post_tree is not None and "Post" in self.columns:
+            self.post_tree.column("Post", width=220, anchor="w")
+
         for col in self.columns:
+            if col == "Post":
+                continue
             if col == "Beløb":
                 self.tree.column(col, width=130, anchor="e")
             elif col == EXPIRY_COLUMN:
@@ -402,7 +418,20 @@ class BudgetApp(tk.Tk):
         self.style.configure("TSpinbox", font=(self.app_font_family, 10))
 
         self.style.configure(
-            "Treeview",
+            "Main.Treeview",
+            background=odd,
+            foreground=fg,
+            fieldbackground=odd,
+            rowheight=max(24, self.table_font_size_var.get() + 14),
+            bordercolor=heading_bg,
+            font=(
+                self.app_font_family,
+                self.table_font_size_var.get(),
+                "normal",
+            ),
+        )
+        self.style.configure(
+            "Post.Treeview",
             background=odd,
             foreground=fg,
             fieldbackground=odd,
@@ -414,7 +443,8 @@ class BudgetApp(tk.Tk):
                 "bold" if self.post_bold_var.get() else "normal",
             ),
         )
-        self.style.map("Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
+        self.style.map("Main.Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
+        self.style.map("Post.Treeview", background=[("selected", "#4f7fb8")], foreground=[("selected", "#ffffff")])
         self.style.configure(
             "Treeview.Heading",
             background=heading_bg,
@@ -427,26 +457,51 @@ class BudgetApp(tk.Tk):
             foreground=[("active", heading_hover_color), ("pressed", heading_hover_color)],
         )
 
+        self.tree.configure(style="Main.Treeview")
+        if self.post_tree is not None:
+            self.post_tree.configure(style="Post.Treeview")
+
         self.tree.tag_configure(
-            "oddrow",
+            "main_oddrow",
             background=odd,
             foreground=fg,
             font=(
                 self.app_font_family,
                 self.table_font_size_var.get(),
-                "bold" if self.post_bold_var.get() else "normal",
+                "normal",
             ),
         )
         self.tree.tag_configure(
-            "evenrow",
+            "main_evenrow",
             background=even,
             foreground=fg,
             font=(
                 self.app_font_family,
                 self.table_font_size_var.get(),
-                "bold" if self.post_bold_var.get() else "normal",
+                "normal",
             ),
         )
+        if self.post_tree is not None:
+            self.post_tree.tag_configure(
+                "post_oddrow",
+                background=odd,
+                foreground=fg,
+                font=(
+                    self.app_font_family,
+                    self.table_font_size_var.get(),
+                    "bold" if self.post_bold_var.get() else "normal",
+                ),
+            )
+            self.post_tree.tag_configure(
+                "post_evenrow",
+                background=even,
+                foreground=fg,
+                font=(
+                    self.app_font_family,
+                    self.table_font_size_var.get(),
+                    "bold" if self.post_bold_var.get() else "normal",
+                ),
+            )
 
         if self.indstillinger_menu is not None:
             self.indstillinger_menu.configure(background=menu_bg, foreground=menu_fg)
@@ -513,7 +568,33 @@ class BudgetApp(tk.Tk):
     def toggle_post_bold(self):
         self._refresh_table()
 
-    def _on_tree_scroll(self, first, last):
+    def _on_scrollbar_scroll(self, *args):
+        self.tree.yview(*args)
+        if self.post_tree is not None:
+            self.post_tree.yview(*args)
+
+    def _on_main_tree_scroll(self, first, last):
+        if self._syncing_scroll:
+            return
+        self._syncing_scroll = True
+        try:
+            if self.post_tree is not None:
+                self.post_tree.yview_moveto(first)
+            self._on_shared_scroll(first, last)
+        finally:
+            self._syncing_scroll = False
+
+    def _on_post_tree_scroll(self, first, last):
+        if self._syncing_scroll:
+            return
+        self._syncing_scroll = True
+        try:
+            self.tree.yview_moveto(first)
+            self._on_shared_scroll(first, last)
+        finally:
+            self._syncing_scroll = False
+
+    def _on_shared_scroll(self, first, last):
         if self.scrollbar:
             self.scrollbar.set(first, last)
         if float(first) <= 0.0 and float(last) >= 1.0:
@@ -523,12 +604,26 @@ class BudgetApp(tk.Tk):
             if self.scrollbar and not self.scrollbar.winfo_manager():
                 self.scrollbar.pack(side="right", fill="y")
 
+    def _sync_tree_selection(self, source_tree):
+        if self._syncing_selection:
+            return
+        self._syncing_selection = True
+        try:
+            selected = source_tree.selection()
+            other_tree = self.post_tree if source_tree is self.tree else self.tree
+            if other_tree is not None:
+                other_tree.selection_set(selected)
+        finally:
+            self._syncing_selection = False
+
     def _on_global_click(self, event):
         widget = event.widget
-        if widget is self.tree:
-            row = self.tree.identify_row(event.y)
+        if widget in {self.tree, self.post_tree}:
+            row = widget.identify_row(event.y)
             if not row:
                 self.tree.selection_remove(self.tree.selection())
+                if self.post_tree is not None:
+                    self.post_tree.selection_remove(self.post_tree.selection())
             return
 
         keep_selection_classes = {
@@ -549,11 +644,13 @@ class BudgetApp(tk.Tk):
 
         parent = widget
         while parent is not None:
-            if parent is self.tree:
+            if parent in {self.tree, self.post_tree}:
                 return
             parent = getattr(parent, "master", None)
 
         self.tree.selection_remove(self.tree.selection())
+        if self.post_tree is not None:
+            self.post_tree.selection_remove(self.post_tree.selection())
 
     def _expiry_upcoming(self):
         if EXPIRY_COLUMN not in self.columns:
@@ -574,6 +671,8 @@ class BudgetApp(tk.Tk):
 
     def _refresh_table(self):
         self.tree.delete(*self.tree.get_children())
+        if self.post_tree is not None:
+            self.post_tree.delete(*self.post_tree.get_children())
         self._sort_items()
 
         total = 0
@@ -582,14 +681,20 @@ class BudgetApp(tk.Tk):
             total += amount
 
             row_values = []
+            post_value = item.get("Post", "")
             for col in self.columns:
+                if col == "Post":
+                    continue
                 value = item.get(col, "")
                 if col == "Beløb":
                     value = self._format_dkk(value)
                 row_values.append(value)
 
-            tag = "evenrow" if i % 2 else "oddrow"
-            self.tree.insert("", "end", iid=str(i), values=row_values, tags=(tag,))
+            main_tag = "main_evenrow" if i % 2 else "main_oddrow"
+            post_tag = "post_evenrow" if i % 2 else "post_oddrow"
+            self.tree.insert("", "end", iid=str(i), values=row_values, tags=(main_tag,))
+            if self.post_tree is not None:
+                self.post_tree.insert("", "end", iid=str(i), values=(post_value,), tags=(post_tag,))
 
         self.total_label.config(text=self._format_dkk(str(total)))
 
@@ -614,7 +719,10 @@ class BudgetApp(tk.Tk):
         self._save_local_data()
 
     def _rebuild_columns(self):
-        self.tree["columns"] = self.columns
+        visible_columns = [col for col in self.columns if col != "Post"]
+        self.tree["columns"] = visible_columns
+        if self.post_tree is not None:
+            self.post_tree["columns"] = ("Post",) if "Post" in self.columns else ()
         if self.sort_column not in self.columns:
             self.sort_column = "Post" if "Post" in self.columns else (self.columns[0] if self.columns else "")
             self.sort_reverse = False
@@ -623,7 +731,19 @@ class BudgetApp(tk.Tk):
         self._refresh_table()
 
     def _configure_tree_headings(self):
+        if self.post_tree is not None and "Post" in self.columns:
+            post_arrow = ""
+            if "Post" == self.sort_column:
+                post_arrow = " ↓" if self.sort_reverse else " ↑"
+            self.post_tree.heading(
+                "Post",
+                text=f"Post{post_arrow}",
+                command=lambda: self._on_heading_click("Post"),
+            )
+
         for col in self.columns:
+            if col == "Post":
+                continue
             arrow = ""
             if col == self.sort_column:
                 arrow = " ↓" if self.sort_reverse else " ↑"
@@ -676,6 +796,8 @@ class BudgetApp(tk.Tk):
 
     def _selected_index(self):
         selected = self.tree.selection()
+        if not selected and self.post_tree is not None:
+            selected = self.post_tree.selection()
         if not selected:
             return None
         try:
