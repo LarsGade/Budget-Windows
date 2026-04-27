@@ -282,6 +282,7 @@ class BudgetApp(tk.Tk):
         self._build_ui()
         self._load_local_data()
         self._apply_theme()
+        self.protocol("WM_DELETE_WINDOW", self._on_app_close)
         self.bind_all("<Button-1>", self._on_global_click, add="+")
 
     def _create_menu(self):
@@ -908,11 +909,18 @@ class BudgetApp(tk.Tk):
                     "heading_font_size": self.heading_font_size_var.get(),
                     "app_font_family": self.ui_font_family,
                     "column_font_families": self.column_font_families,
+                    "window_geometry": self.geometry(),
+                    "sort_column": self.sort_column,
+                    "sort_reverse": self.sort_reverse,
                 },
             }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass
+
+    def _on_app_close(self):
+        self._save_local_data()
+        self.destroy()
 
     def _load_local_data(self):
         if not DATA_FILE.exists():
@@ -928,6 +936,9 @@ class BudgetApp(tk.Tk):
             heading_font_size = payload.get("settings", {}).get("heading_font_size", 10)
             app_font_family = payload.get("settings", {}).get("app_font_family", get_windows_ui_font(self))
             column_font_families = payload.get("settings", {}).get("column_font_families", {})
+            window_geometry = payload.get("settings", {}).get("window_geometry", "")
+            sort_column = payload.get("settings", {}).get("sort_column", "Post")
+            sort_reverse = bool(payload.get("settings", {}).get("sort_reverse", False))
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -937,6 +948,8 @@ class BudgetApp(tk.Tk):
 
             self.columns = cols
             self.items = rows
+            self.sort_column = sort_column if sort_column in self.columns else ("Post" if "Post" in self.columns else self.columns[0])
+            self.sort_reverse = sort_reverse
             self.dark_mode_var.set(bool(dark_mode))
             self.table_font_size_var.set(max(8, min(22, int(table_font_size))))
             self.heading_font_size_var.set(max(8, min(24, int(heading_font_size))))
@@ -949,6 +962,8 @@ class BudgetApp(tk.Tk):
                     normalized = available_fonts.get(str(font_name).strip().lower())
                     if normalized:
                         self.column_font_families[col_name] = normalized
+            if window_geometry:
+                self.geometry(window_geometry)
             self._apply_theme()
             self._rebuild_columns()
         except Exception:
