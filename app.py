@@ -267,6 +267,7 @@ class BudgetApp(tk.Tk):
         self.items = []
         self.dark_mode_var = tk.BooleanVar(value=False)
         self.table_font_size_var = tk.IntVar(value=9)
+        self.heading_font_size_var = tk.IntVar(value=10)
         self.style = ttk.Style(self)
         self.indstillinger_menu = None
         self.scrollbar = None
@@ -294,7 +295,12 @@ class BudgetApp(tk.Tk):
             variable=self.dark_mode_var,
             command=self.toggle_dark_mode,
         )
+        self.indstillinger_menu.add_command(label="Skrifttype i app...", command=self.change_app_font_family)
         self.indstillinger_menu.add_command(label="Tekststørrelse i skema...", command=self.change_table_font_size)
+        self.indstillinger_menu.add_command(
+            label="Skriftstørrelse i kolonneoverskrifter...",
+            command=self.change_heading_font_size,
+        )
         self.indstillinger_menu.add_separator()
         self.indstillinger_menu.add_command(label="Nulstil data", command=self.reset_data)
 
@@ -400,7 +406,7 @@ class BudgetApp(tk.Tk):
             "Treeview.Heading",
             background=heading_bg,
             foreground=fg,
-            font=(self.ui_font_family, 10, "bold"),
+            font=(self.ui_font_family, self.heading_font_size_var.get(), "bold"),
         )
         heading_hover_color = "#000000" if self.dark_mode_var.get() else fg
         self.style.map(
@@ -441,6 +447,50 @@ class BudgetApp(tk.Tk):
             return
 
         self.table_font_size_var.set(selected_size)
+        self._apply_theme()
+        self._refresh_table()
+
+    def change_heading_font_size(self):
+        selected_size = simpledialog.askinteger(
+            "Skriftstørrelse",
+            "Vælg skriftstørrelse for kolonneoverskrifter (8-24):",
+            parent=self,
+            minvalue=8,
+            maxvalue=24,
+            initialvalue=self.heading_font_size_var.get(),
+        )
+        if selected_size is None:
+            return
+
+        self.heading_font_size_var.set(selected_size)
+        self._apply_theme()
+        self._refresh_table()
+
+    def change_app_font_family(self):
+        selected_font = simpledialog.askstring(
+            "Skrifttype",
+            "Skriv navnet på skrifttypen for hele appen:",
+            parent=self,
+            initialvalue=self.ui_font_family,
+        )
+        if selected_font is None:
+            return
+
+        selected_font = selected_font.strip()
+        if not selected_font:
+            return
+
+        available_fonts = {name.lower(): name for name in tkfont.families(self)}
+        normalized = available_fonts.get(selected_font.lower())
+        if normalized is None:
+            messagebox.showerror(
+                "Fejl",
+                "Skrifttypen findes ikke på systemet. Prøv fx 'Segoe UI' eller 'Arial'.",
+                parent=self,
+            )
+            return
+
+        self.ui_font_family = normalized
         self._apply_theme()
         self._refresh_table()
 
@@ -699,6 +749,8 @@ class BudgetApp(tk.Tk):
                     "settings": {
                         "dark_mode": self.dark_mode_var.get(),
                         "table_font_size": self.table_font_size_var.get(),
+                        "heading_font_size": self.heading_font_size_var.get(),
+                        "app_font_family": self.ui_font_family,
                     },
                 }
                 with open(path, "w", encoding="utf-8") as file:
@@ -718,6 +770,8 @@ class BudgetApp(tk.Tk):
         try:
             imported_dark_mode = self.dark_mode_var.get()
             imported_font_size = self.table_font_size_var.get()
+            imported_heading_size = self.heading_font_size_var.get()
+            imported_app_font_family = self.ui_font_family
             if path.lower().endswith(".csv"):
                 with open(path, "r", encoding="utf-8", newline="") as file:
                     reader = csv.DictReader(file)
@@ -730,6 +784,8 @@ class BudgetApp(tk.Tk):
                     rows = payload.get("items", [])
                     imported_dark_mode = payload.get("settings", {}).get("dark_mode", imported_dark_mode)
                     imported_font_size = payload.get("settings", {}).get("table_font_size", imported_font_size)
+                    imported_heading_size = payload.get("settings", {}).get("heading_font_size", imported_heading_size)
+                    imported_app_font_family = payload.get("settings", {}).get("app_font_family", imported_app_font_family)
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -749,6 +805,10 @@ class BudgetApp(tk.Tk):
 
             self.dark_mode_var.set(bool(imported_dark_mode))
             self.table_font_size_var.set(max(8, min(22, int(imported_font_size))))
+            self.heading_font_size_var.set(max(8, min(24, int(imported_heading_size))))
+            available_fonts = {name.lower(): name for name in tkfont.families(self)}
+            imported_font_key = str(imported_app_font_family).strip().lower()
+            self.ui_font_family = available_fonts.get(imported_font_key, get_windows_ui_font(self))
             self._apply_theme()
             self._rebuild_columns()
             messagebox.showinfo("Import", "Budget blev importeret.")
@@ -772,6 +832,8 @@ class BudgetApp(tk.Tk):
                 "settings": {
                     "dark_mode": self.dark_mode_var.get(),
                     "table_font_size": self.table_font_size_var.get(),
+                    "heading_font_size": self.heading_font_size_var.get(),
+                    "app_font_family": self.ui_font_family,
                 },
             }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -789,6 +851,8 @@ class BudgetApp(tk.Tk):
             rows = payload.get("items", [])
             dark_mode = payload.get("settings", {}).get("dark_mode", False)
             table_font_size = payload.get("settings", {}).get("table_font_size", 9)
+            heading_font_size = payload.get("settings", {}).get("heading_font_size", 10)
+            app_font_family = payload.get("settings", {}).get("app_font_family", get_windows_ui_font(self))
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -800,6 +864,10 @@ class BudgetApp(tk.Tk):
             self.items = rows
             self.dark_mode_var.set(bool(dark_mode))
             self.table_font_size_var.set(max(8, min(22, int(table_font_size))))
+            self.heading_font_size_var.set(max(8, min(24, int(heading_font_size))))
+            available_fonts = {name.lower(): name for name in tkfont.families(self)}
+            imported_font_key = str(app_font_family).strip().lower()
+            self.ui_font_family = available_fonts.get(imported_font_key, get_windows_ui_font(self))
             self._apply_theme()
             self._rebuild_columns()
         except Exception:
@@ -807,6 +875,8 @@ class BudgetApp(tk.Tk):
             self.items = []
             self.dark_mode_var.set(False)
             self.table_font_size_var.set(9)
+            self.heading_font_size_var.set(10)
+            self.ui_font_family = get_windows_ui_font(self)
             self._apply_theme()
             self._rebuild_columns()
 
