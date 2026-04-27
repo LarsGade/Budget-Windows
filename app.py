@@ -681,7 +681,10 @@ class BudgetApp(tk.Tk):
         self._refresh_table()
 
     def _configure_tree_headings(self):
+        tree_columns = set(self.tree["columns"]) if hasattr(self, "tree") else set()
         for col in self.columns:
+            if col not in tree_columns:
+                continue
             arrow = ""
             if col == self.sort_column:
                 arrow = " ↓" if self.sort_reverse else " ↑"
