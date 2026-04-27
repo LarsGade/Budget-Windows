@@ -274,6 +274,9 @@ class BudgetApp(tk.Tk):
         self.sort_column = "Post"
         self.sort_reverse = False
         self.ui_font_family = get_windows_ui_font(self)
+        self.column_font_families = {}
+        self.heading_bg = "#dcdcdc"
+        self.heading_fg = "#101010"
 
         self._create_menu()
         self._build_ui()
@@ -296,6 +299,7 @@ class BudgetApp(tk.Tk):
             command=self.toggle_dark_mode,
         )
         self.indstillinger_menu.add_command(label="Skrifttype i app...", command=self.change_app_font_family)
+        self.indstillinger_menu.add_command(label="Skrifttype pr. kolonne...", command=self.change_column_font_family)
         self.indstillinger_menu.add_command(label="Tekststørrelse i skema...", command=self.change_table_font_size)
         self.indstillinger_menu.add_command(
             label="Skriftstørrelse i kolonneoverskrifter...",
@@ -408,6 +412,8 @@ class BudgetApp(tk.Tk):
             foreground=fg,
             font=(self.ui_font_family, self.heading_font_size_var.get(), "bold"),
         )
+        self.heading_bg = heading_bg
+        self.heading_fg = fg
         heading_hover_color = "#000000" if self.dark_mode_var.get() else fg
         self.style.map(
             "Treeview.Heading",
@@ -429,6 +435,7 @@ class BudgetApp(tk.Tk):
 
         if self.indstillinger_menu is not None:
             self.indstillinger_menu.configure(background=menu_bg, foreground=menu_fg)
+        self._configure_tree_headings()
 
     def toggle_dark_mode(self):
         self._apply_theme()
@@ -492,6 +499,49 @@ class BudgetApp(tk.Tk):
 
         self.ui_font_family = normalized
         self._apply_theme()
+        self._refresh_table()
+
+    def change_column_font_family(self):
+        if not self.columns:
+            return
+
+        chosen_column = simpledialog.askstring(
+            "Kolonne",
+            "Skriv navnet på kolonnen, du vil ændre skrifttype for:\n"
+            + "\n".join(f"- {col}" for col in self.columns),
+            parent=self,
+        )
+        if chosen_column is None:
+            return
+        chosen_column = chosen_column.strip()
+        if chosen_column not in self.columns:
+            messagebox.showerror("Fejl", "Kolonnen findes ikke.", parent=self)
+            return
+
+        chosen_font = simpledialog.askstring(
+            "Skrifttype",
+            f"Skriv skrifttypen for kolonnen '{chosen_column}':",
+            parent=self,
+            initialvalue=self.column_font_families.get(chosen_column, self.ui_font_family),
+        )
+        if chosen_font is None:
+            return
+        chosen_font = chosen_font.strip()
+        if not chosen_font:
+            return
+
+        available_fonts = {name.lower(): name for name in tkfont.families(self)}
+        normalized = available_fonts.get(chosen_font.lower())
+        if normalized is None:
+            messagebox.showerror(
+                "Fejl",
+                "Skrifttypen findes ikke på systemet. Prøv fx 'Segoe UI' eller 'Arial'.",
+                parent=self,
+            )
+            return
+
+        self.column_font_families[chosen_column] = normalized
+        self._configure_tree_headings()
         self._refresh_table()
 
     def _on_tree_scroll(self, first, last):
@@ -610,11 +660,25 @@ class BudgetApp(tk.Tk):
             arrow = ""
             if col == self.sort_column:
                 arrow = " ↓" if self.sort_reverse else " ↑"
-            self.tree.heading(
-                col,
-                text=f"{col}{arrow}",
-                command=lambda c=col: self._on_heading_click(c),
-            )
+            heading_options = {
+                "text": f"{col}{arrow}",
+                "command": lambda c=col: self._on_heading_click(c),
+            }
+            column_font_family = self.column_font_families.get(col)
+            if column_font_family:
+                style_name = f"Heading_{col}".replace(" ", "_").replace("-", "_") + ".Treeview.Heading"
+                self.style.configure(
+                    style_name,
+                    background=self.heading_bg,
+                    foreground=self.heading_fg,
+                    font=(column_font_family, self.heading_font_size_var.get(), "bold"),
+                )
+                heading_options["style"] = style_name
+            try:
+                self.tree.heading(col, **heading_options)
+            except tk.TclError:
+                heading_options.pop("style", None)
+                self.tree.heading(col, **heading_options)
 
     def _on_heading_click(self, col):
         if col == self.sort_column:
@@ -751,6 +815,7 @@ class BudgetApp(tk.Tk):
                         "table_font_size": self.table_font_size_var.get(),
                         "heading_font_size": self.heading_font_size_var.get(),
                         "app_font_family": self.ui_font_family,
+                        "column_font_families": self.column_font_families,
                     },
                 }
                 with open(path, "w", encoding="utf-8") as file:
@@ -772,6 +837,7 @@ class BudgetApp(tk.Tk):
             imported_font_size = self.table_font_size_var.get()
             imported_heading_size = self.heading_font_size_var.get()
             imported_app_font_family = self.ui_font_family
+            imported_column_fonts = self.column_font_families.copy()
             if path.lower().endswith(".csv"):
                 with open(path, "r", encoding="utf-8", newline="") as file:
                     reader = csv.DictReader(file)
@@ -786,6 +852,7 @@ class BudgetApp(tk.Tk):
                     imported_font_size = payload.get("settings", {}).get("table_font_size", imported_font_size)
                     imported_heading_size = payload.get("settings", {}).get("heading_font_size", imported_heading_size)
                     imported_app_font_family = payload.get("settings", {}).get("app_font_family", imported_app_font_family)
+                    imported_column_fonts = payload.get("settings", {}).get("column_font_families", imported_column_fonts)
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -809,6 +876,12 @@ class BudgetApp(tk.Tk):
             available_fonts = {name.lower(): name for name in tkfont.families(self)}
             imported_font_key = str(imported_app_font_family).strip().lower()
             self.ui_font_family = available_fonts.get(imported_font_key, get_windows_ui_font(self))
+            self.column_font_families = {}
+            for col_name, font_name in dict(imported_column_fonts).items():
+                if col_name in self.columns:
+                    normalized = available_fonts.get(str(font_name).strip().lower())
+                    if normalized:
+                        self.column_font_families[col_name] = normalized
             self._apply_theme()
             self._rebuild_columns()
             messagebox.showinfo("Import", "Budget blev importeret.")
@@ -834,6 +907,7 @@ class BudgetApp(tk.Tk):
                     "table_font_size": self.table_font_size_var.get(),
                     "heading_font_size": self.heading_font_size_var.get(),
                     "app_font_family": self.ui_font_family,
+                    "column_font_families": self.column_font_families,
                 },
             }
             DATA_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -853,6 +927,7 @@ class BudgetApp(tk.Tk):
             table_font_size = payload.get("settings", {}).get("table_font_size", 9)
             heading_font_size = payload.get("settings", {}).get("heading_font_size", 10)
             app_font_family = payload.get("settings", {}).get("app_font_family", get_windows_ui_font(self))
+            column_font_families = payload.get("settings", {}).get("column_font_families", {})
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -868,6 +943,12 @@ class BudgetApp(tk.Tk):
             available_fonts = {name.lower(): name for name in tkfont.families(self)}
             imported_font_key = str(app_font_family).strip().lower()
             self.ui_font_family = available_fonts.get(imported_font_key, get_windows_ui_font(self))
+            self.column_font_families = {}
+            for col_name, font_name in dict(column_font_families).items():
+                if col_name in self.columns:
+                    normalized = available_fonts.get(str(font_name).strip().lower())
+                    if normalized:
+                        self.column_font_families[col_name] = normalized
             self._apply_theme()
             self._rebuild_columns()
         except Exception:
@@ -877,6 +958,7 @@ class BudgetApp(tk.Tk):
             self.table_font_size_var.set(9)
             self.heading_font_size_var.set(10)
             self.ui_font_family = get_windows_ui_font(self)
+            self.column_font_families = {}
             self._apply_theme()
             self._rebuild_columns()
 
