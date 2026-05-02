@@ -1078,13 +1078,15 @@ class BudgetApp(tk.Tk):
             return
 
         try:
-            cancel_file = _write_cancel_ics_file(cancel_events)
-            if cancel_file:
-                os.startfile(cancel_file)
-
             if active_events:
                 sync_file = _write_ics_file(active_events)
                 os.startfile(sync_file)
+            elif cancel_events:
+                messagebox.showinfo(
+                    "Synkronisering",
+                    "Der er kun annulleringer. Tilføj mindst én gyldig udløbsdato for at eksportere en kalenderfil med indhold.",
+                )
+                return
             self.calendar_sync_state = next_state
             self._save_local_data()
             messagebox.showinfo("Synkronisering", "Kalenderfiler er åbnet i din standard kalenderapp.")
