@@ -89,7 +89,7 @@ def _write_ics_file(events):
             "BEGIN:VALARM",
             "ACTION:DISPLAY",
             "DESCRIPTION:Påmindelse",
-            "TRIGGER:-PT12H",
+            "TRIGGER:-P1D",
             "END:VALARM",
             "END:VEVENT",
         ])
@@ -1082,8 +1082,9 @@ class BudgetApp(tk.Tk):
             if cancel_file:
                 os.startfile(cancel_file)
 
-            sync_file = _write_ics_file(active_events)
-            os.startfile(sync_file)
+            if active_events:
+                sync_file = _write_ics_file(active_events)
+                os.startfile(sync_file)
             self.calendar_sync_state = next_state
             self._save_local_data()
             messagebox.showinfo("Synkronisering", "Kalenderfiler er åbnet i din standard kalenderapp.")
@@ -1247,7 +1248,6 @@ class BudgetApp(tk.Tk):
                 pass
         finally:
             self.auto_save_enabled = True
-        self.calendar_sync_state = {}
 
 
 if __name__ == "__main__":
