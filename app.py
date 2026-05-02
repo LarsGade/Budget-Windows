@@ -74,6 +74,13 @@ def apply_app_icon(window):
     except tk.TclError:
         pass
 
+    try:
+        icon_image = tk.PhotoImage(file=str(ICON_FILE))
+        window.iconphoto(True, icon_image)
+        window._icon_image_ref = icon_image
+    except tk.TclError:
+        pass
+
 
 class DatePickerDialog(tk.Toplevel):
     def __init__(self, parent, initial_value=""):
@@ -319,7 +326,7 @@ class BudgetApp(tk.Tk):
         self.heading_bg = "#dcdcdc"
         self.heading_fg = "#101010"
         self.auto_save_enabled = True
-        self.minimize_to_tray_var = tk.BooleanVar(value=False)
+        self.minimize_to_tray_var = tk.BooleanVar(value=True)
         self.open_at_logon_var = tk.BooleanVar(value=False)
         self.notify_expiry_var = tk.BooleanVar(value=False)
         self.notify_timing_var = tk.StringVar(value="on_day")
@@ -366,10 +373,6 @@ class BudgetApp(tk.Tk):
             command=self.change_heading_font_size,
         )
         self.indstillinger_menu.add_separator()
-        self.indstillinger_menu.add_checkbutton(
-            label="Minimer til meddelelsesområdet",
-            variable=self.minimize_to_tray_var,
-        )
         self.indstillinger_menu.add_checkbutton(
             label="Åbn ved Windows-logon",
             variable=self.open_at_logon_var,
@@ -1056,7 +1059,7 @@ class BudgetApp(tk.Tk):
         self.destroy()
 
     def _on_window_unmap(self, _event=None):
-        if self.minimize_to_tray_var.get() and self.state() == "iconic":
+        if self.state() == "iconic":
             self.after(50, self._hide_to_tray)
 
     def _create_tray_icon(self):
