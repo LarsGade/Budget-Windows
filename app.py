@@ -10,6 +10,23 @@ from datetime import date, datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+try:
+    import winreg
+except ImportError:
+    winreg = None
+
+try:
+    from PIL import Image
+    import pystray
+except ImportError:
+    Image = None
+    pystray = None
+
+try:
+    from plyer import notification
+except ImportError:
+    notification = None
+
 APP_TITLE = "Budget"
 DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
 EXPIRY_COLUMN = "Udløber"
@@ -35,6 +52,8 @@ DATA_DIR = get_data_dir()
 DATA_FILE = DATA_DIR / "budget_data.json"
 LEGACY_DATA_FILE = APP_BASE_DIR / "budget_data.json"
 ICON_FILE = APP_BASE_DIR / "app.ico"
+RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_VALUE_NAME = "Budget"
 
 
 def get_windows_ui_font(window):
@@ -278,7 +297,7 @@ class BudgetItemDialog(tk.Toplevel):
 
 
 class BudgetApp(tk.Tk):
-    def __init__(self):
+    def __init__(self, start_minimized_tray=False):
         super().__init__()
         self.title(APP_TITLE)
         apply_app_icon(self)
@@ -300,13 +319,27 @@ class BudgetApp(tk.Tk):
         self.heading_bg = "#dcdcdc"
         self.heading_fg = "#101010"
         self.auto_save_enabled = True
+        self.minimize_to_tray_var = tk.BooleanVar(value=False)
+        self.open_at_logon_var = tk.BooleanVar(value=False)
+        self.notify_expiry_var = tk.BooleanVar(value=False)
+        self.notify_timing_var = tk.StringVar(value="on_day")
+        self.tray_icon = None
+        self._is_hidden_to_tray = False
+        self.notified_expiry_keys = set()
+        self.after_id_notify = None
+        self.start_minimized_tray = start_minimized_tray
 
         self._create_menu()
         self._build_ui()
         self._load_local_data()
+        self.open_at_logon_var.set(self._read_startup_entry())
         self._apply_theme()
         self.protocol("WM_DELETE_WINDOW", self._on_app_close)
+        self.bind("<Unmap>", self._on_window_unmap)
         self.bind_all("<Button-1>", self._on_global_click, add="+")
+        self._schedule_expiry_notifications()
+        if self.start_minimized_tray:
+            self.after(300, self._hide_to_tray)
 
     def _create_menu(self):
         menu = tk.Menu(self)
@@ -332,6 +365,24 @@ class BudgetApp(tk.Tk):
             label="Skriftstørrelse i kolonneoverskrifter...",
             command=self.change_heading_font_size,
         )
+        self.indstillinger_menu.add_separator()
+        self.indstillinger_menu.add_checkbutton(
+            label="Minimer til meddelelsesområdet",
+            variable=self.minimize_to_tray_var,
+        )
+        self.indstillinger_menu.add_checkbutton(
+            label="Åbn ved Windows-logon",
+            variable=self.open_at_logon_var,
+            command=self._on_toggle_open_at_logon,
+        )
+        self.indstillinger_menu.add_checkbutton(
+            label="Popup ved udløbsdato",
+            variable=self.notify_expiry_var,
+        )
+        self.notify_submenu = tk.Menu(self.indstillinger_menu, tearoff=0)
+        self.notify_submenu.add_radiobutton(label="På dagen kl. 12", value="on_day", variable=self.notify_timing_var)
+        self.notify_submenu.add_radiobutton(label="Dagen før kl. 12", value="day_before", variable=self.notify_timing_var)
+        self.indstillinger_menu.add_cascade(label="Notifikationstidspunkt", menu=self.notify_submenu)
         self.indstillinger_menu.add_separator()
         self.indstillinger_menu.add_command(label="Nulstil data", command=self.reset_data)
 
@@ -977,8 +1028,12 @@ class BudgetApp(tk.Tk):
                     "table_font_size": self.table_font_size_var.get(),
                     "heading_font_size": self.heading_font_size_var.get(),
                     "app_font_family": self.ui_font_family,
-                    "column_font_families": self.column_font_families,
-                    "window_geometry": window_geometry,
+                        "column_font_families": self.column_font_families,
+                        "minimize_to_tray": self.minimize_to_tray_var.get(),
+                        "open_at_logon": self.open_at_logon_var.get(),
+                        "notify_expiry": self.notify_expiry_var.get(),
+                        "notify_timing": self.notify_timing_var.get(),
+                        "window_geometry": window_geometry,
                     "window_state": window_state,
                     "sort_column": self.sort_column,
                     "sort_reverse": self.sort_reverse,
@@ -994,8 +1049,101 @@ class BudgetApp(tk.Tk):
             print(f"Kunne ikke gemme data til {DATA_FILE}: {exc}", file=sys.stderr)
 
     def _on_app_close(self):
+        self._stop_tray_icon()
+        if self.after_id_notify is not None:
+            self.after_cancel(self.after_id_notify)
         self._save_local_data()
         self.destroy()
+
+    def _on_window_unmap(self, _event=None):
+        if self.minimize_to_tray_var.get() and self.state() == "iconic":
+            self.after(50, self._hide_to_tray)
+
+    def _create_tray_icon(self):
+        if os.name != "nt" or pystray is None or Image is None or not ICON_FILE.exists():
+            return
+        if self.tray_icon is not None:
+            return
+        image = Image.open(str(ICON_FILE))
+        menu = pystray.Menu(
+            pystray.MenuItem("Vis", lambda: self.after(0, self._restore_from_tray)),
+            pystray.MenuItem("Afslut", lambda: self.after(0, self._on_app_close)),
+        )
+        self.tray_icon = pystray.Icon("Budget", image, APP_TITLE, menu)
+        self.tray_icon.run_detached()
+
+    def _hide_to_tray(self):
+        self._create_tray_icon()
+        if self.tray_icon is None:
+            return
+        self.withdraw()
+        self._is_hidden_to_tray = True
+
+    def _restore_from_tray(self):
+        self.deiconify()
+        self.state("normal")
+        self.lift()
+        self.focus_force()
+        self._is_hidden_to_tray = False
+
+    def _stop_tray_icon(self):
+        if self.tray_icon is not None:
+            self.tray_icon.stop()
+            self.tray_icon = None
+
+    def _on_toggle_open_at_logon(self):
+        self._set_startup_entry(self.open_at_logon_var.get())
+
+    def _set_startup_entry(self, enabled):
+        if os.name != "nt" or winreg is None:
+            return
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH, 0, winreg.KEY_SET_VALUE) as key:
+                if enabled:
+                    command = f'"{sys.executable}" --start-minimized-tray'
+                    winreg.SetValueEx(key, RUN_VALUE_NAME, 0, winreg.REG_SZ, command)
+                else:
+                    try:
+                        winreg.DeleteValue(key, RUN_VALUE_NAME)
+                    except FileNotFoundError:
+                        pass
+        except OSError:
+            pass
+
+    def _read_startup_entry(self):
+        if os.name != "nt" or winreg is None:
+            return False
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH, 0, winreg.KEY_READ) as key:
+                value, _ = winreg.QueryValueEx(key, RUN_VALUE_NAME)
+                return bool(value)
+        except OSError:
+            return False
+
+    def _schedule_expiry_notifications(self):
+        self._check_and_send_expiry_notifications()
+        self.after_id_notify = self.after(60_000, self._schedule_expiry_notifications)
+
+    def _check_and_send_expiry_notifications(self):
+        if not self.notify_expiry_var.get() or notification is None or EXPIRY_COLUMN not in self.columns:
+            return
+        now = datetime.now()
+        for item in self.items:
+            parsed = DatePickerDialog._parse_date(item.get(EXPIRY_COLUMN, ""))
+            if parsed is None:
+                continue
+            target_day = parsed if self.notify_timing_var.get() == "on_day" else parsed.fromordinal(parsed.toordinal() - 1)
+            key = f"{item.get('Post','Post')}|{parsed.isoformat()}|{self.notify_timing_var.get()}"
+            if key in self.notified_expiry_keys:
+                continue
+            if now.date() == target_day and now.hour >= 12:
+                notification.notify(
+                    title="Budget påmindelse",
+                    message=f"'{item.get('Post', 'Post')}' udløber {parsed.strftime('%d-%m-%Y')}.",
+                    app_name=APP_TITLE,
+                    timeout=10,
+                )
+                self.notified_expiry_keys.add(key)
 
     def _load_local_data(self):
         self.auto_save_enabled = False
@@ -1020,6 +1168,10 @@ class BudgetApp(tk.Tk):
             heading_font_size = payload.get("settings", {}).get("heading_font_size", 10)
             app_font_family = payload.get("settings", {}).get("app_font_family", get_windows_ui_font(self))
             column_font_families = payload.get("settings", {}).get("column_font_families", {})
+            minimize_to_tray = payload.get("settings", {}).get("minimize_to_tray", False)
+            open_at_logon = payload.get("settings", {}).get("open_at_logon", False)
+            notify_expiry = payload.get("settings", {}).get("notify_expiry", False)
+            notify_timing = payload.get("settings", {}).get("notify_timing", "on_day")
             window_geometry = payload.get("settings", {}).get("window_geometry", "")
             window_state = payload.get("settings", {}).get("window_state", "normal")
             sort_column = payload.get("settings", {}).get("sort_column", "Post")
@@ -1045,6 +1197,11 @@ class BudgetApp(tk.Tk):
             imported_font_key = str(app_font_family).strip().lower()
             self.ui_font_family = available_fonts.get(imported_font_key, get_windows_ui_font(self))
             self.column_font_families = {}
+            self.minimize_to_tray_var.set(bool(minimize_to_tray))
+            self.open_at_logon_var.set(bool(open_at_logon))
+            self.notify_expiry_var.set(bool(notify_expiry))
+            self.notify_timing_var.set("day_before" if str(notify_timing) == "day_before" else "on_day")
+            self._set_startup_entry(self.open_at_logon_var.get())
             for col_name, font_name in dict(column_font_families).items():
                 if col_name in self.columns:
                     normalized = available_fonts.get(str(font_name).strip().lower())
@@ -1091,5 +1248,5 @@ class BudgetApp(tk.Tk):
 
 
 if __name__ == "__main__":
-    app = BudgetApp()
+    app = BudgetApp(start_minimized_tray="--start-minimized-tray" in sys.argv)
     app.mainloop()
