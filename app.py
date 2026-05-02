@@ -5,6 +5,9 @@ import re
 import shutil
 import sys
 import tkinter as tk
+from urllib.parse import urlparse
+
+import requests
 import tkinter.font as tkfont
 from datetime import date, datetime
 from pathlib import Path
@@ -15,6 +18,49 @@ DEFAULT_COLUMNS = ["Post", "Udbyder", "Metode", "Beløb"]
 EXPIRY_COLUMN = "Udløber"
 METHOD_OPTIONS = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"]
 CUSTOM_METHOD_LABEL = "Andet"
+EXTERNAL_SERVICES = ["YouTube Premium", "Spotify Premium", "Xtream IPTV", "ChatGPT Plus"]
+
+
+class ExternalExpiryResolver:
+    @staticmethod
+    def fetch(service_name, credentials):
+        if service_name == "Xtream IPTV":
+            return ExternalExpiryResolver._fetch_xtream_expiry(credentials)
+        raise ValueError(
+            "Automatisk hentning understøttes i denne version kun for Xtream IPTV. "
+            "For de øvrige tjenester kræves officiel API-adgang/token, som endnu ikke er implementeret."
+        )
+
+    @staticmethod
+    def _fetch_xtream_expiry(credentials):
+        host = credentials.get("host", "").strip()
+        username = credentials.get("username", "").strip()
+        password = credentials.get("password", "").strip()
+        if not host or not username or not password:
+            raise ValueError("Host, brugernavn og adgangskode er påkrævet for Xtream.")
+
+        if not host.startswith(("http://", "https://")):
+            host = f"http://{host}"
+
+        parsed = urlparse(host)
+        base = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else host.rstrip("/")
+        endpoint = f"{base}/player_api.php"
+
+        response = requests.get(
+            endpoint,
+            params={"username": username, "password": password},
+            timeout=12,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        exp_date_raw = str(payload.get("user_info", {}).get("exp_date", "")).strip()
+        if not exp_date_raw or exp_date_raw == "0":
+            raise ValueError("Kunne ikke finde udløbsdato i Xtream-svaret.")
+
+        exp_date = datetime.fromtimestamp(int(exp_date_raw)).date()
+        return exp_date.strftime("%d-%m-%Y")
+
+
 def get_app_base_dir():
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
@@ -186,6 +232,11 @@ class BudgetItemDialog(tk.Toplevel):
                     expiry_frame,
                     text="Vælg dato",
                     command=lambda var=expiry_var: self._pick_date(var),
+                ).pack(side="left", padx=(0, 6))
+                ttk.Button(
+                    expiry_frame,
+                    text="Hent fra tjeneste",
+                    command=lambda var=expiry_var: self._fetch_external_expiry(var),
                 ).pack(side="left")
                 self.entry_vars[col] = expiry_var
             else:
@@ -265,6 +316,41 @@ class BudgetItemDialog(tk.Toplevel):
         self.wait_window(dlg)
         if dlg.result is not None:
             variable.set(dlg.result)
+
+    def _fetch_external_expiry(self, variable):
+        service = simpledialog.askstring(
+            "Tjeneste",
+            "Vælg tjeneste:\n- YouTube Premium\n- Spotify Premium\n- Xtream IPTV\n- ChatGPT Plus",
+            parent=self,
+        )
+        if service is None:
+            return
+
+        service = service.strip()
+        if service not in EXTERNAL_SERVICES:
+            messagebox.showerror("Fejl", "Ukendt tjeneste.", parent=self)
+            return
+
+        credentials = {}
+        if service == "Xtream IPTV":
+            credentials["host"] = simpledialog.askstring("Xtream host", "Host/URL (fx http://example.com:8080):", parent=self) or ""
+            credentials["username"] = simpledialog.askstring("Xtream brugernavn", "Brugernavn:", parent=self) or ""
+            credentials["password"] = simpledialog.askstring("Xtream adgangskode", "Adgangskode:", parent=self, show="*") or ""
+        else:
+            messagebox.showinfo(
+                "Kræver API-integration",
+                "Automatisk login/hentning for denne tjeneste er ikke tilgængelig endnu i appen."
+                "\nDu kan stadig skrive datoen manuelt.",
+                parent=self,
+            )
+            return
+
+        try:
+            expiry = ExternalExpiryResolver.fetch(service, credentials)
+            variable.set(expiry)
+            messagebox.showinfo("Udløb opdateret", f"Ny udløbsdato fra {service}: {expiry}", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Fejl", f"Kunne ikke hente udløb: {exc}", parent=self)
 
     def _on_method_choice_changed(self, _event=None):
         if self.method_other_entry is None:
