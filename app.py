@@ -1,9 +1,11 @@
 import csv
+import hashlib
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 import tkinter as tk
 import tkinter.font as tkfont
 from datetime import date, datetime
@@ -35,6 +37,99 @@ DATA_DIR = get_data_dir()
 DATA_FILE = DATA_DIR / "budget_data.json"
 LEGACY_DATA_FILE = APP_BASE_DIR / "budget_data.json"
 ICON_FILE = APP_BASE_DIR / "app.ico"
+
+
+def _format_ics_datetime(dt_obj):
+    return dt_obj.strftime("%Y%m%dT%H%M%S")
+
+
+def _escape_ics_text(value):
+    text = str(value or "")
+    text = text.replace("\\", "\\\\")
+    text = text.replace(";", "\\;").replace(",", "\\,")
+    text = text.replace("\n", "\\n")
+    return text
+
+
+def _build_item_sync_key(item):
+    parts = [
+        str(item.get("Post", "")).strip(),
+        str(item.get("Udbyder", "")).strip(),
+        str(item.get("Metode", "")).strip(),
+        str(item.get("Beløb", "")).strip(),
+    ]
+    return "|".join(parts)
+
+
+def _build_event_uid(item):
+    digest = hashlib.sha1(_build_item_sync_key(item).encode("utf-8")).hexdigest()
+    return f"budget2-{digest}@local"
+
+
+def _write_ics_file(events):
+    timestamp = _format_ics_datetime(datetime.utcnow()) + "Z"
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Budget2//Kalender synk//DA",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+    ]
+
+    for event in events:
+        lines.extend([
+            "BEGIN:VEVENT",
+            f"UID:{event['uid']}",
+            f"DTSTAMP:{timestamp}",
+            f"DTSTART:{_format_ics_datetime(event['start'])}",
+            f"DTEND:{_format_ics_datetime(event['end'])}",
+            "STATUS:CONFIRMED",
+            f"SUMMARY:{_escape_ics_text(event['summary'])}",
+            f"DESCRIPTION:{_escape_ics_text(event['description'])}",
+            "BEGIN:VALARM",
+            "ACTION:DISPLAY",
+            "DESCRIPTION:Påmindelse",
+            "TRIGGER:-PT12H",
+            "END:VALARM",
+            "END:VEVENT",
+        ])
+
+    lines.append("END:VCALENDAR")
+    fd, path = tempfile.mkstemp(prefix="budget2_sync_", suffix=".ics")
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\r\n") as handle:
+        handle.write("\r\n".join(lines) + "\r\n")
+    return path
+
+
+def _write_cancel_ics_file(events):
+    if not events:
+        return None
+    timestamp = _format_ics_datetime(datetime.utcnow()) + "Z"
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Budget2//Kalender synk//DA",
+        "CALSCALE:GREGORIAN",
+        "METHOD:CANCEL",
+    ]
+
+    for event in events:
+        lines.extend([
+            "BEGIN:VEVENT",
+            f"UID:{event['uid']}",
+            f"DTSTAMP:{timestamp}",
+            f"DTSTART:{_format_ics_datetime(event['start'])}",
+            f"DTEND:{_format_ics_datetime(event['end'])}",
+            "STATUS:CANCELLED",
+            f"SUMMARY:{_escape_ics_text(event['summary'])}",
+            "END:VEVENT",
+        ])
+
+    lines.append("END:VCALENDAR")
+    fd, path = tempfile.mkstemp(prefix="budget2_cancel_", suffix=".ics")
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\r\n") as handle:
+        handle.write("\r\n".join(lines) + "\r\n")
+    return path
 
 
 def get_windows_ui_font(window):
@@ -300,6 +395,7 @@ class BudgetApp(tk.Tk):
         self.heading_bg = "#dcdcdc"
         self.heading_fg = "#101010"
         self.auto_save_enabled = True
+        self.calendar_sync_state = {}
 
         self._create_menu()
         self._build_ui()
@@ -332,6 +428,8 @@ class BudgetApp(tk.Tk):
             label="Skriftstørrelse i kolonneoverskrifter...",
             command=self.change_heading_font_size,
         )
+        self.indstillinger_menu.add_separator()
+        self.indstillinger_menu.add_command(label="Synkroniser til kalender", command=self.sync_to_calendar)
         self.indstillinger_menu.add_separator()
         self.indstillinger_menu.add_command(label="Nulstil data", command=self.reset_data)
 
@@ -934,6 +1032,64 @@ class BudgetApp(tk.Tk):
         except Exception as exc:
             messagebox.showerror("Fejl", f"Kunne ikke importere: {exc}")
 
+
+    def sync_to_calendar(self):
+        if EXPIRY_COLUMN not in self.columns:
+            messagebox.showinfo("Info", "Tilføj først kolonnen 'Udløber'.")
+            return
+
+        active_events = []
+        next_state = {}
+        for item in self.items:
+            expiry = DatePickerDialog._parse_date(item.get(EXPIRY_COLUMN, ""))
+            if expiry is None:
+                continue
+            start = datetime(expiry.year, expiry.month, expiry.day, 12, 0, 0)
+            end = datetime(expiry.year, expiry.month, expiry.day, 12, 30, 0)
+            uid = _build_event_uid(item)
+            summary = f"Udløb: {item.get('Post', 'Post')}"
+            desc = f"Post '{item.get('Post', 'Post')}' udløber {expiry.strftime('%d-%m-%Y')}"
+            active_events.append({"uid": uid, "start": start, "end": end, "summary": summary, "description": desc})
+            next_state[uid] = {
+                "date": expiry.strftime("%d-%m-%Y"),
+                "summary": summary,
+            }
+
+        previous = self.calendar_sync_state or {}
+        cancel_events = []
+        for uid, previous_event in previous.items():
+            if uid in next_state:
+                if previous_event.get("date") == next_state[uid].get("date"):
+                    continue
+            old_date = DatePickerDialog._parse_date(previous_event.get("date", ""))
+            if old_date is None:
+                continue
+            old_start = datetime(old_date.year, old_date.month, old_date.day, 12, 0, 0)
+            old_end = datetime(old_date.year, old_date.month, old_date.day, 12, 30, 0)
+            cancel_events.append({
+                "uid": uid,
+                "start": old_start,
+                "end": old_end,
+                "summary": previous_event.get("summary", "Udløb"),
+            })
+
+        if not active_events and not cancel_events:
+            messagebox.showinfo("Synkronisering", "Ingen udløbsdatoer at synkronisere.")
+            return
+
+        try:
+            cancel_file = _write_cancel_ics_file(cancel_events)
+            if cancel_file:
+                os.startfile(cancel_file)
+
+            sync_file = _write_ics_file(active_events)
+            os.startfile(sync_file)
+            self.calendar_sync_state = next_state
+            self._save_local_data()
+            messagebox.showinfo("Synkronisering", "Kalenderfiler er åbnet i din standard kalenderapp.")
+        except Exception as exc:
+            messagebox.showerror("Fejl", f"Kunne ikke synkronisere kalender: {exc}")
+
     def reset_data(self):
         if not messagebox.askyesno("Nulstil", "Slet alle poster og kolonner?"):
             return
@@ -985,6 +1141,7 @@ class BudgetApp(tk.Tk):
                     "selected_index": self._selected_index(),
                     "tree_yview": tree_yview,
                     "column_widths": column_widths,
+                    "calendar_sync_state": self.calendar_sync_state,
                 },
             }
             tmp_file = DATA_FILE.with_suffix(".tmp")
@@ -1009,6 +1166,7 @@ class BudgetApp(tk.Tk):
         if not DATA_FILE.exists():
             self._refresh_table()
             self.auto_save_enabled = True
+            self.calendar_sync_state = {}
             return
 
         try:
@@ -1027,6 +1185,7 @@ class BudgetApp(tk.Tk):
             selected_index = payload.get("settings", {}).get("selected_index", None)
             tree_yview = payload.get("settings", {}).get("tree_yview", 0.0)
             column_widths = payload.get("settings", {}).get("column_widths", {})
+            self.calendar_sync_state = payload.get("settings", {}).get("calendar_sync_state", {})
 
             for required in DEFAULT_COLUMNS:
                 if required not in cols:
@@ -1088,6 +1247,7 @@ class BudgetApp(tk.Tk):
                 pass
         finally:
             self.auto_save_enabled = True
+        self.calendar_sync_state = {}
 
 
 if __name__ == "__main__":
