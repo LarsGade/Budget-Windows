@@ -27,6 +27,8 @@ public class MainForm : Form
     private readonly FlowLayoutPanel reminders = new();
     private readonly List<Dictionary<string, string>> items = [];
     private readonly List<string> columns = [..DefaultColumns];
+    private MenuStrip? menuStrip;
+    private FlowLayoutPanel? buttonBar;
     private bool darkMode;
 
     public MainForm()
@@ -42,17 +44,19 @@ public class MainForm : Form
     private void BuildUi()
     {
         var menu = new MenuStrip();
+        menuStrip = menu;
         var settings = new ToolStripMenuItem("Indstillinger");
         settings.DropDownItems.Add("Importer budget...", null, (_, _) => ImportBudget());
         settings.DropDownItems.Add("Eksporter budget...", null, (_, _) => ExportBudget());
         settings.DropDownItems.Add("Tilføj 'Udløber'-kolonne", null, (_, _) => AddExpiryColumn());
         settings.DropDownItems.Add("Tilføj kolonne...", null, (_, _) => AddColumn());
-        settings.DropDownItems.Add("Dark mode", null, (_, _) => { darkMode = !darkMode; ApplyTheme(); });
+        settings.DropDownItems.Add("Dark mode", null, (_, _) => { darkMode = !darkMode; ApplyTheme(); SaveData(); });
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => { items.Clear(); columns.Clear(); columns.AddRange(DefaultColumns); RefreshTable(); SaveData(); });
         menu.Items.Add(settings);
         MainMenuStrip = menu;
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(10) };
+        buttonBar = buttons;
         buttons.Controls.Add(MakeButton("Tilføj post", (_, _) => AddItem()));
         buttons.Controls.Add(MakeButton("Rediger post", (_, _) => EditItem()));
         buttons.Controls.Add(MakeButton("Slet post", (_, _) => DeleteItem()));
@@ -61,7 +65,20 @@ public class MainForm : Form
         buttons.Controls.Add(reminders);
 
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.ReadOnly = true; grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        grid.RowHeadersVisible = false;
+        grid.MultiSelect = false;
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
+        grid.MouseDown += (_, e) =>
+        {
+            var hit = grid.HitTest(e.X, e.Y);
+            if (hit.Type == DataGridViewHitTestType.None || hit.Type == DataGridViewHitTestType.ColumnHeader)
+            {
+                grid.ClearSelection();
+                grid.CurrentCell = null;
+            }
+        };
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 45 };
         totalLabel.Dock = DockStyle.Right; totalLabel.Font = new Font("Segoe UI", 16, FontStyle.Bold); totalLabel.Padding = new Padding(0,8,10,0);
@@ -70,6 +87,7 @@ public class MainForm : Form
         Controls.Add(grid); Controls.Add(bottom); Controls.Add(buttons); Controls.Add(menu);
         ApplyTheme();
         FormClosing += (_, _) => SaveData();
+        MouseDown += (_, _) => { grid.ClearSelection(); grid.CurrentCell = null; };
     }
 
     private Button MakeButton(string txt, EventHandler onClick)
@@ -79,8 +97,10 @@ public class MainForm : Form
 
     private void RefreshTable()
     {
+        NormalizeColumnOrder();
         grid.Columns.Clear();
         foreach (var c in columns) grid.Columns.Add(c, c);
+        foreach (DataGridViewColumn col in grid.Columns) col.FillWeight = col.Name == "Post" ? 140 : 100;
         grid.Rows.Clear();
         foreach (var row in items)
         {
@@ -184,6 +204,16 @@ public class MainForm : Form
     }
     private void AddExpiryColumn() { if (!columns.Contains("Udløber")) { columns.Add("Udløber"); foreach (var it in items) it["Udløber"] = ""; RefreshTable(); SaveData(); } }
 
+    private void NormalizeColumnOrder()
+    {
+        var postIdx = columns.IndexOf("Post");
+        if (postIdx > 0)
+        {
+            columns.RemoveAt(postIdx);
+            columns.Insert(0, "Post");
+        }
+    }
+
     private void ExportBudget()
     {
         using var sfd = new SaveFileDialog { Filter = "JSON|*.json|CSV|*.csv", DefaultExt = "json" };
@@ -237,13 +267,44 @@ public class MainForm : Form
 
     private void ApplyTheme()
     {
-        var bg = darkMode ? Color.FromArgb(31,31,31) : Color.FromArgb(244,244,244);
-        var fg = darkMode ? Color.FromArgb(242,242,242) : Color.FromArgb(16,16,16);
+        var bg = darkMode ? Color.FromArgb(24, 27, 33) : Color.FromArgb(244, 244, 244);
+        var fg = darkMode ? Color.FromArgb(230, 233, 239) : Color.FromArgb(16, 16, 16);
+        var panelBg = darkMode ? Color.FromArgb(31, 35, 43) : Color.FromArgb(244, 244, 244);
+        var accent = darkMode ? Color.FromArgb(76, 132, 255) : Color.FromArgb(0, 120, 215);
         BackColor = bg; ForeColor = fg; totalLabel.ForeColor = fg;
-        grid.BackgroundColor = darkMode ? Color.FromArgb(39,39,39) : Color.White;
-        grid.DefaultCellStyle.BackColor = darkMode ? Color.FromArgb(39,39,39) : Color.White;
+        if (menuStrip is not null)
+        {
+            menuStrip.BackColor = panelBg;
+            menuStrip.ForeColor = fg;
+        }
+        if (buttonBar is not null)
+        {
+            buttonBar.BackColor = panelBg;
+            foreach (var b in buttonBar.Controls.OfType<Button>())
+            {
+                b.BackColor = darkMode ? Color.FromArgb(48, 54, 64) : Color.FromArgb(248, 248, 248);
+                b.ForeColor = fg;
+                b.FlatStyle = FlatStyle.Flat;
+                b.FlatAppearance.BorderColor = darkMode ? Color.FromArgb(70, 76, 90) : Color.FromArgb(210, 210, 210);
+            }
+        }
+
+        grid.BackgroundColor = darkMode ? Color.FromArgb(33, 37, 46) : Color.White;
+        grid.DefaultCellStyle.BackColor = darkMode ? Color.FromArgb(33, 37, 46) : Color.White;
         grid.DefaultCellStyle.ForeColor = fg;
-        grid.AlternatingRowsDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(53,53,53) : Color.FromArgb(236,236,236);
+        grid.DefaultCellStyle.SelectionBackColor = accent;
+        grid.DefaultCellStyle.SelectionForeColor = Color.White;
+        grid.AlternatingRowsDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(40, 45, 56) : Color.FromArgb(236, 236, 236);
+        grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = accent;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(43, 48, 60) : Color.FromArgb(240, 240, 240);
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
+        grid.EnableHeadersVisualStyles = false;
+
+        foreach (var lbl in reminders.Controls.OfType<Label>())
+        {
+            lbl.BackColor = darkMode ? Color.FromArgb(56, 83, 63) : Color.FromArgb(146, 225, 138);
+            lbl.ForeColor = darkMode ? Color.FromArgb(229, 255, 220) : Color.FromArgb(0, 59, 0);
+        }
     }
 
     private static string Get(Dictionary<string,string> row, string key) => row.TryGetValue(key, out var v) ? v : "";
