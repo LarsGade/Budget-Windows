@@ -21,7 +21,7 @@ build_exe.bat
 Den kører internt:
 
 ```bash
-dotnet publish Budget.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+dotnet publish Budget.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:UseAppHost=true -o dist/win-x64/publish
 ```
 
-Output ligger under `bin/Release/net8.0-windows/win-x64/publish/` (inkl. `Budget.exe`).
+Output ligger under `dist/win-x64/publish/` (inkl. `Budget.exe`).
