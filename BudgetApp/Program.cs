@@ -46,6 +46,7 @@ public class MainForm : Form
     {
         var menu = new MenuStrip();
         menuStrip = menu;
+        menu.Renderer = new SettingsMenuRenderer();
         var settings = new ToolStripMenuItem("Indstillinger");
         settings.DropDownItems.Add("Importer budget...", null, (_, _) => ImportBudget());
         settings.DropDownItems.Add("Eksporter budget...", null, (_, _) => ExportBudget());
@@ -63,9 +64,10 @@ public class MainForm : Form
         buttons.Controls.Add(MakeButton("Rediger post", (_, _) => EditItem()));
         buttons.Controls.Add(MakeButton("Slet post", (_, _) => DeleteItem()));
 
-        reminders.Dock = DockStyle.Right; reminders.FlowDirection = FlowDirection.TopDown; reminders.AutoScroll = true; reminders.WrapContents = false;
-        reminders.Width = 340; reminders.Padding = new Padding(4);
+        reminders.Dock = DockStyle.Fill; reminders.FlowDirection = FlowDirection.TopDown; reminders.AutoScroll = true; reminders.WrapContents = false;
+        reminders.Padding = new Padding(4, 2, 4, 2);
         buttons.Controls.Add(reminders);
+        reminders.SizeChanged += (_, _) => DrawReminders();
 
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.ReadOnly = true; grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         grid.RowHeadersVisible = false;
@@ -90,7 +92,9 @@ public class MainForm : Form
         totalLabel.Dock = DockStyle.Right; totalLabel.Font = new Font("Segoe UI", 16, FontStyle.Bold); totalLabel.Padding = new Padding(0,8,10,0);
         bottom.Controls.Add(totalLabel);
 
-        Controls.Add(grid); Controls.Add(bottom); Controls.Add(buttons); Controls.Add(menu);
+        var gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 10, 0) };
+        gridHost.Controls.Add(grid);
+        Controls.Add(gridHost); Controls.Add(bottom); Controls.Add(buttons); Controls.Add(menu);
         ApplyTheme();
         FormClosing += (_, _) => SaveData();
         MouseDown += (_, _) => { grid.ClearSelection(); grid.CurrentCell = null; };
@@ -130,7 +134,7 @@ public class MainForm : Form
             .OrderBy(x => x.Days).ThenBy(x => x.Post);
         foreach (var u in upcoming)
         {
-            var lbl = new Label { AutoSize = true, BackColor = Color.FromArgb(146,225,138), ForeColor = Color.FromArgb(0,59,0), Padding = new Padding(8),
+            var lbl = new Label { AutoSize = true, MaximumSize = new Size(Math.Max(120, reminders.ClientSize.Width - 16), 0), BackColor = Color.FromArgb(146,225,138), ForeColor = Color.FromArgb(0,59,0), Padding = new Padding(8),
                 Text = $"Reminder: '{u.Post}' udløber {(u.Days==0?"i dag":$"om {u.Days} dage")} ({u.D:dd-MM-yyyy})"};
             reminders.Controls.Add(lbl);
         }
@@ -355,5 +359,17 @@ public class MainForm : Form
         public List<Dictionary<string,string>> Items { get; set; } = [];
         public bool DarkMode { get; set; } = true;
         public float GridFontSize { get; set; } = 10f;
+    }
+
+    private class SettingsMenuRenderer : ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderMenuItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            if (e.Item is ToolStripMenuItem && e.Item.Selected)
+            {
+                e.TextColor = Color.Black;
+            }
+            base.OnRenderMenuItemText(e);
+        }
     }
 }
