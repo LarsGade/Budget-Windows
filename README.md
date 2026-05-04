@@ -12,8 +12,16 @@ dotnet run
 ```
 
 ## Byg exe
-```bash
-dotnet publish -c Release -r win-x64 --self-contained false
+Du kan bygge via batch-fil (som i den gamle version):
+
+```bat
+build_exe.bat
 ```
 
-Output ligger under `bin/Release/net8.0-windows/win-x64/publish/`.
+Den kører internt:
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
+```
+
+Output ligger under `bin/Release/net8.0-windows/win-x64/publish/` (inkl. `Budget.exe`).
