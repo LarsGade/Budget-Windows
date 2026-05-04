@@ -1,8 +1,8 @@
 @echo off
 setlocal
 
-REM Build Budget.exe (framework-dependent)
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+REM Build Budget.exe (self-contained, single-file)
+dotnet publish Budget.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 
 if errorlevel 1 (
   echo.
