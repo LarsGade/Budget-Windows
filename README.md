@@ -1,27 +1,33 @@
 # Budget (C# / WinForms)
 
-Appen er nu omskrevet fra Python til **C# WinForms**.
+Appen er omskrevet til **C# WinForms** og kan bygges til en selvstændig `.exe`.
 
 ## Krav
+- Windows
 - .NET 8 SDK
-- Windows (WinForms)
 
-## Kør appen
+## Kør lokalt
 ```bash
 dotnet run
 ```
 
-## Byg release
+## Byg EXE (anbefalet)
+Kør i projektmappen:
+```bat
+build_exe.bat
+```
+
+Output:
+- `bin\Release\net8.0-windows\win-x64\publish\Budget.exe`
+
+## Manuel publish (alternativ)
 ```bash
-dotnet publish -c Release -r win-x64 --self-contained false
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
 ```
 
 ## Funktioner
-- Kolonner: Post, Udbyder, Metode, Beløb
-- Tilføj / rediger / slet poster
-- Tilføj brugerdefinerede kolonner
-- Mulighed for kolonnen `Udløber`
-- Import/Eksport i JSON/CSV
-- Dark mode toggle
-- Total i DKK nederst
-- Lokal autosave i `%APPDATA%/Budget/budget_data.json`
+- Tilføj / rediger / slet budgetposter
+- Dynamiske kolonner + valgfri `Udløber`
+- Import/eksport i JSON/CSV
+- Dark mode
+- Autosave i `%APPDATA%/Budget/budget_data.json`
