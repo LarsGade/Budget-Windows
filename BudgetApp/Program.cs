@@ -29,7 +29,7 @@ public class MainForm : Form
     private readonly List<string> columns = [..DefaultColumns];
     private MenuStrip? menuStrip;
     private FlowLayoutPanel? buttonBar;
-    private bool darkMode;
+    private bool darkMode = true;
     private float gridFontSize = 10f;
 
     public MainForm()
@@ -74,6 +74,7 @@ public class MainForm : Form
         grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         grid.AllowUserToResizeColumns = false;
         grid.AllowUserToResizeRows = false;
+        grid.RowTemplate.Height = 30;
         grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
         grid.MouseDown += (_, e) =>
         {
@@ -106,6 +107,7 @@ public class MainForm : Form
         grid.Columns.Clear();
         foreach (var c in columns) grid.Columns.Add(c, c);
         foreach (DataGridViewColumn col in grid.Columns) col.FillWeight = col.Name == "Post" ? 140 : 100;
+        foreach (DataGridViewColumn col in grid.Columns) col.SortMode = DataGridViewColumnSortMode.Programmatic;
         grid.Rows.Clear();
         foreach (var row in items)
         {
@@ -219,7 +221,9 @@ public class MainForm : Form
             return;
         }
         gridFontSize = Math.Clamp(newSize, 8f, 24f);
+        grid.RowTemplate.Height = (int)Math.Ceiling(gridFontSize * 2.2f);
         ApplyTheme();
+        RefreshTable();
         SaveData();
     }
 
@@ -288,13 +292,21 @@ public class MainForm : Form
     {
         var bg = darkMode ? Color.FromArgb(24, 27, 33) : Color.FromArgb(244, 244, 244);
         var fg = darkMode ? Color.FromArgb(230, 233, 239) : Color.FromArgb(16, 16, 16);
-        var panelBg = darkMode ? Color.FromArgb(31, 35, 43) : Color.FromArgb(244, 244, 244);
-        var accent = darkMode ? Color.FromArgb(76, 132, 255) : Color.FromArgb(0, 120, 215);
+        var panelBg = darkMode ? Color.FromArgb(34, 34, 34) : Color.FromArgb(244, 244, 244);
+        var accent = darkMode ? Color.FromArgb(88, 88, 88) : Color.FromArgb(0, 120, 215);
         BackColor = bg; ForeColor = fg; totalLabel.ForeColor = fg;
         if (menuStrip is not null)
         {
             menuStrip.BackColor = panelBg;
             menuStrip.ForeColor = fg;
+            if (menuStrip.Items.Count > 0) menuStrip.Items[0].ForeColor = Color.Black;
+            foreach (ToolStripMenuItem topItem in menuStrip.Items.OfType<ToolStripMenuItem>())
+            {
+                foreach (ToolStripItem dropItem in topItem.DropDownItems)
+                {
+                    dropItem.ForeColor = Color.Black;
+                }
+            }
         }
         if (buttonBar is not null)
         {
@@ -312,14 +324,17 @@ public class MainForm : Form
         grid.DefaultCellStyle.BackColor = darkMode ? Color.FromArgb(33, 37, 46) : Color.White;
         grid.DefaultCellStyle.ForeColor = fg;
         grid.DefaultCellStyle.Font = new Font("Segoe UI", gridFontSize, FontStyle.Regular);
+        grid.RowTemplate.Height = (int)Math.Ceiling(gridFontSize * 2.2f);
         grid.DefaultCellStyle.SelectionBackColor = accent;
-        grid.DefaultCellStyle.SelectionForeColor = Color.White;
+        grid.DefaultCellStyle.SelectionForeColor = darkMode ? Color.White : Color.White;
         grid.AlternatingRowsDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(40, 45, 56) : Color.FromArgb(236, 236, 236);
         grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = accent;
         grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", gridFontSize, FontStyle.Bold);
         grid.ColumnHeadersDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(43, 48, 60) : Color.FromArgb(240, 240, 240);
         grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
         grid.EnableHeadersVisualStyles = false;
+        grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = grid.ColumnHeadersDefaultCellStyle.BackColor;
+        grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = grid.ColumnHeadersDefaultCellStyle.ForeColor;
 
         foreach (var lbl in reminders.Controls.OfType<Label>())
         {
@@ -330,7 +345,7 @@ public class MainForm : Form
 
     private static string Get(Dictionary<string,string> row, string key) => row.TryGetValue(key, out var v) ? v : "";
     private static int ParseInt(string s) => int.TryParse(s.Replace(".","").Replace("kr","").Trim(), out var n) ? n : 0;
-    private static string FormatDkk(string n) => $"{ParseInt(n).ToString("N0", new CultureInfo("da-DK"))} kr";
+    private static string FormatDkk(string n) => $"{ParseInt(n).ToString("N0", new CultureInfo("da-DK"))} kr.";
     private static DateOnly? ParseDate(string s) => DateOnly.TryParseExact(s, ["dd-MM-yyyy","yyyy-MM-dd"], out var d) ? d : null;
     private static string EscapeCsv(string s) => s.Contains(',') || s.Contains('"') ? $"\"{s.Replace("\"","\"\"")}\"" : s;
 
@@ -338,7 +353,7 @@ public class MainForm : Form
     {
         public List<string> Columns { get; set; } = [];
         public List<Dictionary<string,string>> Items { get; set; } = [];
-        public bool DarkMode { get; set; }
+        public bool DarkMode { get; set; } = true;
         public float GridFontSize { get; set; } = 10f;
     }
 }
