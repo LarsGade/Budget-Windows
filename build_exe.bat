@@ -1,10 +1,33 @@
 @echo off
 setlocal
 
-set "PUBLISH_DIR=%~dp0dist\win-x64\publish"
+set "ROOT_DIR=%~dp0"
+set "PUBLISH_DIR=%ROOT_DIR%dist\win-x64\publish"
+
+where dotnet >nul 2>&1
+if errorlevel 1 (
+  echo.
+  echo Fejl: .NET SDK blev ikke fundet. Installer .NET 8 SDK og proev igen.
+  exit /b 1
+)
+
+cd /d "%ROOT_DIR%"
+
+if exist "%PUBLISH_DIR%" rmdir /s /q "%PUBLISH_DIR%"
+
+echo.
+echo Restorerer NuGet pakker...
+dotnet restore "%ROOT_DIR%Budget.csproj"
+if errorlevel 1 (
+  echo.
+  echo Restore fejlede.
+  exit /b 1
+)
 
 REM Build Budget.exe (self-contained, single-file)
-dotnet publish "%~dp0Budget.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseAppHost=true -o "%PUBLISH_DIR%"
+echo.
+echo Bygger Budget.exe...
+dotnet publish "%ROOT_DIR%Budget.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseAppHost=true -o "%PUBLISH_DIR%"
 
 if errorlevel 1 (
   echo.
@@ -23,4 +46,6 @@ echo.
 echo Build færdig.
 echo EXE findes her:
 echo "%PUBLISH_DIR%\Budget.exe"
+echo.
+dir /b "%PUBLISH_DIR%"
 endlocal
