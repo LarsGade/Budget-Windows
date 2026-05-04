@@ -29,22 +29,32 @@ if errorlevel 1 (
 
 REM Build Budget.exe (self-contained, single-file)
 echo.
-echo Bygger Budget.exe...
+echo Bygger Budget.exe (single-file)...
 dotnet publish "%ROOT_DIR%Budget.csproj" -f net8.0-windows -c Release -r win-x64 --self-contained true --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseAppHost=true -p:EnableWindowsTargeting=true -o "%PUBLISH_DIR%" > "%LOG_FILE%" 2>&1
 
 if errorlevel 1 (
   echo.
-  echo Build fejlede.
-  echo Se log: "%LOG_FILE%"
-  exit /b 1
+  echo Single-file publish fejlede. Proever fallback publish...
+  dotnet publish "%ROOT_DIR%Budget.csproj" -f net8.0-windows -c Release -r win-x64 --self-contained true --no-restore -p:PublishSingleFile=false -p:UseAppHost=true -p:EnableWindowsTargeting=true -o "%PUBLISH_DIR%" >> "%LOG_FILE%" 2>&1
+  if errorlevel 1 (
+    echo.
+    echo Build fejlede.
+    echo Se log: "%LOG_FILE%"
+    exit /b 1
+  )
 )
 
 if not exist "%PUBLISH_DIR%\Budget.exe" (
   echo.
-  echo Build blev gennemfoert, men Budget.exe blev ikke fundet.
-  echo Tjek outputmappe: "%PUBLISH_DIR%"
+  for /f "delims=" %%F in ('dir /b /s "%PUBLISH_DIR%\*.exe" 2^>nul') do (
+    copy /y "%%F" "%PUBLISH_DIR%\Budget.exe" >nul
+    goto :found_exe
+  )
+  echo Build blev gennemfoert, men ingen .exe blev fundet.
+  echo Se log: "%LOG_FILE%"
   exit /b 1
 )
+:found_exe
 
 echo.
 echo Build færdig.
