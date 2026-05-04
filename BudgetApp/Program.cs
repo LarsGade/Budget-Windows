@@ -299,7 +299,6 @@ public class MainForm : Form
         {
             menuStrip.BackColor = panelBg;
             menuStrip.ForeColor = fg;
-            if (menuStrip.Items.Count > 0) menuStrip.Items[0].ForeColor = Color.Black;
             foreach (ToolStripMenuItem topItem in menuStrip.Items.OfType<ToolStripMenuItem>())
             {
                 foreach (ToolStripItem dropItem in topItem.DropDownItems)
@@ -325,6 +324,7 @@ public class MainForm : Form
         grid.DefaultCellStyle.ForeColor = fg;
         grid.DefaultCellStyle.Font = new Font("Segoe UI", gridFontSize, FontStyle.Regular);
         grid.RowTemplate.Height = (int)Math.Ceiling(gridFontSize * 2.2f);
+        grid.ColumnHeadersHeight = (int)Math.Ceiling(gridFontSize * 2.6f);
         grid.DefaultCellStyle.SelectionBackColor = accent;
         grid.DefaultCellStyle.SelectionForeColor = darkMode ? Color.White : Color.White;
         grid.AlternatingRowsDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(40, 45, 56) : Color.FromArgb(236, 236, 236);
