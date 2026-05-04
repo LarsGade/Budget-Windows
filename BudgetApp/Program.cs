@@ -30,6 +30,7 @@ public class MainForm : Form
     private MenuStrip? menuStrip;
     private FlowLayoutPanel? buttonBar;
     private bool darkMode;
+    private float gridFontSize = 10f;
 
     public MainForm()
     {
@@ -50,6 +51,7 @@ public class MainForm : Form
         settings.DropDownItems.Add("Eksporter budget...", null, (_, _) => ExportBudget());
         settings.DropDownItems.Add("Tilføj 'Udløber'-kolonne", null, (_, _) => AddExpiryColumn());
         settings.DropDownItems.Add("Tilføj kolonne...", null, (_, _) => AddColumn());
+        settings.DropDownItems.Add("Skriftstørrelse i skema...", null, (_, _) => ChangeGridFontSize());
         settings.DropDownItems.Add("Dark mode", null, (_, _) => { darkMode = !darkMode; ApplyTheme(); SaveData(); });
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => { items.Clear(); columns.Clear(); columns.AddRange(DefaultColumns); RefreshTable(); SaveData(); });
         menu.Items.Add(settings);
@@ -61,7 +63,8 @@ public class MainForm : Form
         buttons.Controls.Add(MakeButton("Rediger post", (_, _) => EditItem()));
         buttons.Controls.Add(MakeButton("Slet post", (_, _) => DeleteItem()));
 
-        reminders.Dock = DockStyle.Right; reminders.FlowDirection = FlowDirection.TopDown; reminders.AutoSize = true;
+        reminders.Dock = DockStyle.Right; reminders.FlowDirection = FlowDirection.TopDown; reminders.AutoScroll = true; reminders.WrapContents = false;
+        reminders.Width = 340; reminders.Padding = new Padding(4);
         buttons.Controls.Add(reminders);
 
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.ReadOnly = true; grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
@@ -69,6 +72,8 @@ public class MainForm : Form
         grid.MultiSelect = false;
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        grid.AllowUserToResizeColumns = false;
+        grid.AllowUserToResizeRows = false;
         grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
         grid.MouseDown += (_, e) =>
         {
@@ -203,6 +208,20 @@ public class MainForm : Form
         columns.Add(name); foreach (var it in items) it[name] = ""; RefreshTable(); SaveData();
     }
     private void AddExpiryColumn() { if (!columns.Contains("Udløber")) { columns.Add("Udløber"); foreach (var it in items) it["Udløber"] = ""; RefreshTable(); SaveData(); } }
+    private void ChangeGridFontSize()
+    {
+        var current = gridFontSize.ToString(CultureInfo.InvariantCulture);
+        var input = Microsoft.VisualBasic.Interaction.InputBox("Angiv skriftstørrelse for skema (fx 10 eller 11.5):", "Skriftstørrelse", current).Trim();
+        if (string.IsNullOrWhiteSpace(input)) return;
+        if (!float.TryParse(input.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var newSize))
+        {
+            MessageBox.Show("Ugyldig skriftstørrelse.");
+            return;
+        }
+        gridFontSize = Math.Clamp(newSize, 8f, 24f);
+        ApplyTheme();
+        SaveData();
+    }
 
     private void NormalizeColumnOrder()
     {
@@ -226,7 +245,7 @@ public class MainForm : Form
         }
         else
         {
-            File.WriteAllText(sfd.FileName, JsonSerializer.Serialize(new Persisted{ Columns=columns, Items=items, DarkMode=darkMode }, new JsonSerializerOptions{WriteIndented=true}));
+            File.WriteAllText(sfd.FileName, JsonSerializer.Serialize(new Persisted{ Columns=columns, Items=items, DarkMode=darkMode, GridFontSize=gridFontSize }, new JsonSerializerOptions{WriteIndented=true}));
         }
     }
 
@@ -246,7 +265,7 @@ public class MainForm : Form
         {
             var p = JsonSerializer.Deserialize<Persisted>(File.ReadAllText(ofd.FileName));
             if (p is null) return;
-            columns.Clear(); columns.AddRange(p.Columns); items.Clear(); items.AddRange(p.Items); darkMode = p.DarkMode;
+            columns.Clear(); columns.AddRange(p.Columns); items.Clear(); items.AddRange(p.Items); darkMode = p.DarkMode; gridFontSize = p.GridFontSize <= 0 ? 10f : p.GridFontSize;
         }
         ApplyTheme(); RefreshTable(); SaveData();
     }
@@ -254,7 +273,7 @@ public class MainForm : Form
     private void SaveData()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(dataFile)!);
-        File.WriteAllText(dataFile, JsonSerializer.Serialize(new Persisted{ Columns=columns, Items=items, DarkMode=darkMode }, new JsonSerializerOptions{WriteIndented=true}));
+        File.WriteAllText(dataFile, JsonSerializer.Serialize(new Persisted{ Columns=columns, Items=items, DarkMode=darkMode, GridFontSize=gridFontSize }, new JsonSerializerOptions{WriteIndented=true}));
     }
 
     private void LoadData()
@@ -262,7 +281,7 @@ public class MainForm : Form
         if (!File.Exists(dataFile)) return;
         var p = JsonSerializer.Deserialize<Persisted>(File.ReadAllText(dataFile));
         if (p is null) return;
-        columns.Clear(); columns.AddRange(p.Columns); items.Clear(); items.AddRange(p.Items); darkMode = p.DarkMode;
+        columns.Clear(); columns.AddRange(p.Columns); items.Clear(); items.AddRange(p.Items); darkMode = p.DarkMode; gridFontSize = p.GridFontSize <= 0 ? 10f : p.GridFontSize;
     }
 
     private void ApplyTheme()
@@ -292,10 +311,12 @@ public class MainForm : Form
         grid.BackgroundColor = darkMode ? Color.FromArgb(33, 37, 46) : Color.White;
         grid.DefaultCellStyle.BackColor = darkMode ? Color.FromArgb(33, 37, 46) : Color.White;
         grid.DefaultCellStyle.ForeColor = fg;
+        grid.DefaultCellStyle.Font = new Font("Segoe UI", gridFontSize, FontStyle.Regular);
         grid.DefaultCellStyle.SelectionBackColor = accent;
         grid.DefaultCellStyle.SelectionForeColor = Color.White;
         grid.AlternatingRowsDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(40, 45, 56) : Color.FromArgb(236, 236, 236);
         grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = accent;
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", gridFontSize, FontStyle.Bold);
         grid.ColumnHeadersDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(43, 48, 60) : Color.FromArgb(240, 240, 240);
         grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
         grid.EnableHeadersVisualStyles = false;
@@ -318,5 +339,6 @@ public class MainForm : Form
         public List<string> Columns { get; set; } = [];
         public List<Dictionary<string,string>> Items { get; set; } = [];
         public bool DarkMode { get; set; }
+        public float GridFontSize { get; set; } = 10f;
     }
 }
