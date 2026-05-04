@@ -21,7 +21,8 @@ build_exe.bat
 Den kører internt:
 
 ```bash
-dotnet publish Budget.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:UseAppHost=true -o dist/win-x64/publish
+dotnet publish Budget.csproj -f net8.0-windows -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:UseAppHost=true -p:EnableWindowsTargeting=true -o dist/win-x64/publish
 ```
 
 Output ligger under `dist/win-x64/publish/` (inkl. `Budget.exe`).
+Hvis build fejler via `build_exe.bat`, se loggen i `dist/logs/publish.log`.

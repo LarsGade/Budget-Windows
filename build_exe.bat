@@ -3,6 +3,8 @@ setlocal
 
 set "ROOT_DIR=%~dp0"
 set "PUBLISH_DIR=%ROOT_DIR%dist\win-x64\publish"
+set "LOG_DIR=%ROOT_DIR%dist\logs"
+set "LOG_FILE=%LOG_DIR%\publish.log"
 
 where dotnet >nul 2>&1
 if errorlevel 1 (
@@ -14,6 +16,7 @@ if errorlevel 1 (
 cd /d "%ROOT_DIR%"
 
 if exist "%PUBLISH_DIR%" rmdir /s /q "%PUBLISH_DIR%"
+if not exist "%LOG_DIR%" mkdir "%LOG_DIR%"
 
 echo.
 echo Restorerer NuGet pakker...
@@ -27,11 +30,12 @@ if errorlevel 1 (
 REM Build Budget.exe (self-contained, single-file)
 echo.
 echo Bygger Budget.exe...
-dotnet publish "%ROOT_DIR%Budget.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseAppHost=true -o "%PUBLISH_DIR%"
+dotnet publish "%ROOT_DIR%Budget.csproj" -f net8.0-windows -c Release -r win-x64 --self-contained true --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseAppHost=true -p:EnableWindowsTargeting=true -o "%PUBLISH_DIR%" > "%LOG_FILE%" 2>&1
 
 if errorlevel 1 (
   echo.
   echo Build fejlede.
+  echo Se log: "%LOG_FILE%"
   exit /b 1
 )
 
