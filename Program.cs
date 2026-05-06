@@ -1,0 +1,357 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+ApplicationConfiguration.Initialize();
+Application.Run(new BudgetForm());
+
+public class BudgetForm : Form
+{
+    private static readonly string[] DefaultColumns = ["Post", "Udbyder", "Metode", "Beløb"];
+    private const string ExpiryColumn = "Udløber";
+    private static readonly string[] MethodOptions = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"];
+
+    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = false, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, RowHeadersVisible = false };
+    private readonly Label totalLabel = new() { AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), Text = "0 kr." };
+    private readonly FlowLayoutPanel reminderPanel = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+
+    private List<string> columns = [..DefaultColumns];
+    private List<Dictionary<string, string>> items = [];
+    private string sortColumn = "Post";
+    private bool sortDesc = false;
+    private bool darkMode = false;
+
+    private string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
+
+    public BudgetForm()
+    {
+        Text = "Budget";
+        MinimumSize = new Size(860, 520);
+        Size = new Size(980, 620);
+
+        var menu = new MenuStrip();
+        var settings = new ToolStripMenuItem("Indstillinger");
+        settings.DropDownItems.Add("Importer budget...", null, (_, _) => ImportBudget());
+        settings.DropDownItems.Add("Eksporter budget...", null, (_, _) => ExportBudget());
+        settings.DropDownItems.Add(new ToolStripSeparator());
+        settings.DropDownItems.Add("Tilføj 'Udløber'-kolonne", null, (_, _) => AddExpiryColumn());
+        settings.DropDownItems.Add("Tilføj kolonne...", null, (_, _) => AddCustomColumn());
+        settings.DropDownItems.Add("Dark mode", null, (_, _) => { darkMode = !darkMode; ApplyTheme(); RefreshGrid(); });
+        settings.DropDownItems.Add(new ToolStripSeparator());
+        settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
+        menu.Items.Add(settings);
+        MainMenuStrip = menu;
+
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), RowCount = 3 };
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var top = new Panel { Dock = DockStyle.Fill, Height = 42 };
+        var addBtn = new Button { Text = "Tilføj post", Left = 0, Width = 110 };
+        var editBtn = new Button { Text = "Rediger post", Left = 120, Width = 110 };
+        var delBtn = new Button { Text = "Slet post", Left = 240, Width = 110 };
+        addBtn.Click += (_, _) => AddItem();
+        editBtn.Click += (_, _) => EditItem();
+        delBtn.Click += (_, _) => DeleteItem();
+        reminderPanel.Dock = DockStyle.Right;
+        top.Controls.AddRange([addBtn, editBtn, delBtn, reminderPanel]);
+
+        grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
+        grid.CellClick += (_, _) => { };
+
+        var bottom = new Panel { Dock = DockStyle.Fill, Height = 40 };
+        totalLabel.Dock = DockStyle.Right;
+        bottom.Controls.Add(totalLabel);
+
+        root.Controls.Add(top, 0, 0);
+        root.Controls.Add(grid, 0, 1);
+        root.Controls.Add(bottom, 0, 2);
+
+        Controls.Add(root);
+        Controls.Add(menu);
+
+        LoadLocalData();
+        ApplyTheme();
+        RefreshGrid();
+        FormClosing += (_, _) => SaveLocalData();
+    }
+
+    private void ApplyTheme()
+    {
+        var bg = darkMode ? Color.FromArgb(31, 31, 31) : Color.FromArgb(244, 244, 244);
+        var fg = darkMode ? Color.FromArgb(242, 242, 242) : Color.FromArgb(16, 16, 16);
+        BackColor = bg;
+        ForeColor = fg;
+        grid.BackgroundColor = bg;
+        grid.DefaultCellStyle.BackColor = darkMode ? Color.FromArgb(39, 39, 39) : Color.White;
+        grid.DefaultCellStyle.ForeColor = fg;
+        grid.AlternatingRowsDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(53, 53, 53) : Color.FromArgb(236, 236, 236);
+        grid.ColumnHeadersDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(59, 59, 59) : Color.FromArgb(220, 220, 220);
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
+        grid.EnableHeadersVisualStyles = false;
+    }
+
+    private void BuildColumns()
+    {
+        grid.Columns.Clear();
+        foreach (var col in columns)
+        {
+            var c = new DataGridViewTextBoxColumn { Name = col, HeaderText = col + (sortColumn == col ? (sortDesc ? " ↓" : " ↑") : "") };
+            if (col == "Beløb") c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            if (col == ExpiryColumn) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            c.Width = col switch { "Beløb" => 130, ExpiryColumn => 170, "Post" or "Udbyder" => 220, _ => 170 };
+            grid.Columns.Add(c);
+        }
+    }
+
+    private void RefreshGrid()
+    {
+        SortItems();
+        BuildColumns();
+        grid.Rows.Clear();
+        int total = 0;
+        foreach (var item in items)
+        {
+            total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
+            var row = columns.Select(c => c == "Beløb" ? FormatDkk(item.GetValueOrDefault(c, "0")) : item.GetValueOrDefault(c, "")).ToArray();
+            grid.Rows.Add(row);
+        }
+        totalLabel.Text = FormatDkk(total.ToString());
+        RefreshReminders();
+        SaveLocalData();
+    }
+
+    private void RefreshReminders()
+    {
+        reminderPanel.Controls.Clear();
+        if (!columns.Contains(ExpiryColumn)) return;
+        foreach (var it in items)
+        {
+            if (!DateTime.TryParseExact(it.GetValueOrDefault(ExpiryColumn, ""), "dd-MM-yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) continue;
+            int days = (d.Date - DateTime.Today).Days;
+            if (days is < 0 or > 5) continue;
+            string dayTxt = days == 0 ? "i dag" : $"om {days} dage";
+            var lbl = new Label { AutoSize = true, Text = $"Reminder: '{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({d:dd-MM-yyyy})", BackColor = Color.FromArgb(146, 225, 138), ForeColor = Color.FromArgb(0, 59, 0), Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+            reminderPanel.Controls.Add(lbl);
+        }
+    }
+
+    private void AddItem() => OpenItemDialog(null, d => { items.Add(d); RefreshGrid(); });
+    private void EditItem()
+    {
+        if (grid.CurrentRow == null) { MessageBox.Show("Vælg en post først.", "Info"); return; }
+        int i = grid.CurrentRow.Index; if (i < 0 || i >= items.Count) return;
+        OpenItemDialog(items[i], d => { items[i] = d; RefreshGrid(); });
+    }
+    private void DeleteItem()
+    {
+        if (grid.CurrentRow == null) { MessageBox.Show("Vælg en post først.", "Info"); return; }
+        int i = grid.CurrentRow.Index; if (i < 0 || i >= items.Count) return;
+        var name = items[i].GetValueOrDefault("Post", "post");
+        if (MessageBox.Show($"Vil du slette '{name}'?", "Slet", MessageBoxButtons.YesNo) == DialogResult.Yes) { items.RemoveAt(i); RefreshGrid(); }
+    }
+
+    private void OpenItemDialog(Dictionary<string, string>? initial, Action<Dictionary<string, string>> onSave)
+    {
+        using var dlg = new ItemForm(columns, initial, MethodOptions);
+        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null) onSave(dlg.Result);
+    }
+
+    private void AddCustomColumn() { var c = Prompt.Show("Navn på ny kolonne:", "Ny kolonne"); if (string.IsNullOrWhiteSpace(c) || columns.Contains(c)) return; columns.Add(c); foreach (var it in items) it.TryAdd(c, ""); RefreshGrid(); }
+    private void AddExpiryColumn() { if (columns.Contains(ExpiryColumn)) { MessageBox.Show("Kolonnen 'Udløber' findes allerede.", "Info"); return; } columns.Add(ExpiryColumn); foreach (var it in items) it.TryAdd(ExpiryColumn, ""); RefreshGrid(); }
+    private void ResetData() { if (MessageBox.Show("Slet alle poster og kolonner?", "Nulstil", MessageBoxButtons.YesNo) != DialogResult.Yes) return; columns = [..DefaultColumns]; items = []; RefreshGrid(); }
+    private void SortBy(string c) { if (sortColumn == c) sortDesc = !sortDesc; else { sortColumn = c; sortDesc = false; } RefreshGrid(); }
+    private void SortItems()
+    {
+        Func<Dictionary<string, string>, object> key = r => sortColumn switch
+        {
+            "Beløb" => ParseAmount(r.GetValueOrDefault(sortColumn, "0")),
+            ExpiryColumn => DateTime.TryParseExact(r.GetValueOrDefault(sortColumn, ""), "dd-MM-yyyy", null, DateTimeStyles.None, out var d) ? d : DateTime.MaxValue,
+            _ => r.GetValueOrDefault(sortColumn, "").ToLowerInvariant()
+        };
+        items = sortDesc ? items.OrderByDescending(key).ToList() : items.OrderBy(key).ToList();
+    }
+
+    private static int ParseAmount(string s) => int.TryParse(s.Replace(".", "").Replace(" ", "").Replace("kr", "", StringComparison.OrdinalIgnoreCase).Trim(), out var v) ? v : 0;
+    private static string FormatDkk(string s) => $"{ParseAmount(s):N0}".Replace(",", ".") + " kr.";
+
+    private void ExportBudget() => SaveWithDialog();
+    private void ImportBudget()
+    {
+        try
+        {
+            if (LoadFromDialog()) RefreshGrid();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Kunne ikke importere: {ex.Message}", "Fejl");
+        }
+    }
+
+    private void SaveWithDialog()
+    {
+        using var sfd = new SaveFileDialog { Filter = "JSON (*.json)|*.json|CSV (*.csv)|*.csv", DefaultExt = "json", Title = "Eksporter budget" };
+        if (sfd.ShowDialog() != DialogResult.OK) return;
+        if (sfd.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            var lines = new List<string> { string.Join(",", columns) };
+            lines.AddRange(items.Select(it => string.Join(",", columns.Select(c => EscapeCsv(it.GetValueOrDefault(c, ""))))));
+            File.WriteAllLines(sfd.FileName, lines);
+        }
+        else File.WriteAllText(sfd.FileName, JsonSerializer.Serialize(new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode } }, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private bool LoadFromDialog()
+    {
+        using var ofd = new OpenFileDialog { Filter = "Budget-filer|*.json;*.csv|Alle filer|*.*", Title = "Importer budget" };
+        if (ofd.ShowDialog() != DialogResult.OK) return false;
+        if (ofd.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            var lines = File.ReadAllLines(ofd.FileName);
+            if (lines.Length == 0) return false;
+            columns = ParseCsvLine(lines[0]).Select(x => x.Trim()).ToList();
+            items = lines.Skip(1).Where(x => !string.IsNullOrWhiteSpace(x)).Select(line =>
+            {
+                var vals = ParseCsvLine(line); var d = new Dictionary<string, string>();
+                for (int i = 0; i < columns.Count; i++) d[columns[i]] = i < vals.Count ? vals[i] : "";
+                return d;
+            }).ToList();
+        }
+        else
+        {
+            var store = JsonSerializer.Deserialize<Store>(File.ReadAllText(ofd.FileName));
+            if (store != null)
+            {
+                columns = store.Columns;
+                items = store.Items;
+                darkMode = store.Settings.DarkMode;
+                sortColumn = store.Settings.SortColumn;
+                sortDesc = store.Settings.SortReverse;
+            }
+        }
+
+        foreach (var required in DefaultColumns)
+        {
+            if (!columns.Contains(required))
+                throw new InvalidDataException($"Mangler obligatorisk kolonne: {required}");
+        }
+
+        return true;
+    }
+
+    private void SaveLocalData()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
+        var store = new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc } };
+        File.WriteAllText(DataFile, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
+    }
+    private void LoadLocalData() { if (!File.Exists(DataFile)) return; var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile)); if (s != null) { columns = s.Columns; items = s.Items; darkMode = s.Settings.DarkMode; sortColumn = s.Settings.SortColumn; sortDesc = s.Settings.SortReverse; } }
+
+    private static string EscapeCsv(string value) => value.Contains(',') || value.Contains('"') ? $"\"{value.Replace("\"", "\"\"")}\"" : value;
+
+    private static List<string> ParseCsvLine(string line)
+    {
+        var values = new List<string>();
+        var current = new System.Text.StringBuilder();
+        bool inQuotes = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char ch = line[i];
+            if (ch == '"')
+            {
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    current.Append('"');
+                    i++;
+                }
+                else
+                {
+                    inQuotes = !inQuotes;
+                }
+            }
+            else if (ch == ',' && !inQuotes)
+            {
+                values.Add(current.ToString());
+                current.Clear();
+            }
+            else current.Append(ch);
+        }
+        values.Add(current.ToString());
+        return values;
+    }
+}
+
+public class ItemForm : Form
+{
+    public Dictionary<string, string>? Result { get; private set; }
+    private readonly Dictionary<string, Control> controls = [];
+    private readonly ComboBox methodCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly TextBox otherMethod = new();
+
+    public ItemForm(List<string> columns, Dictionary<string, string>? initial, string[] methods)
+    {
+        Text = "Tilføj/rediger post"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterParent; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
+        int row = 0;
+        foreach (var col in columns)
+        {
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.Controls.Add(new Label { Text = col + ":", AutoSize = true }, 0, row);
+            if (col == "Metode")
+            {
+                var p = new FlowLayoutPanel { AutoSize = true };
+                methodCombo.Items.AddRange(methods.Concat(["Andet"]).ToArray());
+                var val = initial?.GetValueOrDefault(col, methods[0]) ?? methods[0];
+                methodCombo.SelectedItem = methods.Contains(val) ? val : "Andet";
+                otherMethod.Text = methods.Contains(val) ? "" : val;
+                methodCombo.SelectedIndexChanged += (_, _) => otherMethod.Enabled = (string?)methodCombo.SelectedItem == "Andet";
+                otherMethod.Enabled = (string?)methodCombo.SelectedItem == "Andet";
+                p.Controls.Add(methodCombo); p.Controls.Add(otherMethod); layout.Controls.Add(p, 1, row); controls[col] = methodCombo;
+            }
+            else
+            {
+                var tb = new TextBox { Width = 240, Text = initial?.GetValueOrDefault(col, "") ?? "" };
+                layout.Controls.Add(tb, 1, row); controls[col] = tb;
+            }
+            row++;
+        }
+        var btns = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
+        var cancel = new Button { Text = "Annuller", DialogResult = DialogResult.Cancel };
+        var save = new Button { Text = "Gem" };
+        save.Click += (_, _) => OnSave(columns);
+        btns.Controls.Add(cancel); btns.Controls.Add(save);
+        layout.Controls.Add(btns, 0, row); layout.SetColumnSpan(btns, 2);
+        Controls.Add(layout);
+        AcceptButton = save; CancelButton = cancel;
+    }
+
+    private void OnSave(List<string> columns)
+    {
+        var d = new Dictionary<string, string>();
+        foreach (var col in columns) d[col] = controls[col] is TextBox tb ? tb.Text.Trim() : (string?)methodCombo.SelectedItem ?? "";
+        if (string.IsNullOrWhiteSpace(d.GetValueOrDefault("Post"))) { MessageBox.Show("'Post' må ikke være tom.", "Fejl"); return; }
+        if (string.IsNullOrWhiteSpace(d.GetValueOrDefault("Udbyder"))) { MessageBox.Show("'Udbyder' må ikke være tom.", "Fejl"); return; }
+        if (!int.TryParse(d.GetValueOrDefault("Beløb", "").Replace(".", "").Replace(" ", ""), out var amt)) { MessageBox.Show("'Beløb' skal være et helt tal i kroner uden decimaler.", "Fejl"); return; }
+        d["Beløb"] = amt.ToString();
+        if (d["Metode"] == "Andet") { if (string.IsNullOrWhiteSpace(otherMethod.Text)) { MessageBox.Show("Skriv en metode, når du vælger 'Andet'.", "Fejl"); return; } d["Metode"] = otherMethod.Text.Trim(); }
+        if (d.TryGetValue("Udløber", out var exp) && !string.IsNullOrWhiteSpace(exp) && !DateTime.TryParseExact(exp, "dd-MM-yyyy", null, DateTimeStyles.None, out _)) { MessageBox.Show("Udløber skal være en gyldig dato.", "Fejl"); return; }
+        Result = d; DialogResult = DialogResult.OK; Close();
+    }
+}
+
+public class Store { public List<string> Columns { get; set; } = []; public List<Dictionary<string, string>> Items { get; set; } = []; public Settings Settings { get; set; } = new(); }
+public class Settings { [JsonPropertyName("dark_mode")] public bool DarkMode { get; set; } [JsonPropertyName("sort_column")] public string SortColumn { get; set; } = "Post"; [JsonPropertyName("sort_reverse")] public bool SortReverse { get; set; } }
+
+public static class Prompt
+{
+    public static string? Show(string text, string caption)
+    {
+        using var f = new Form() { Width = 360, Height = 150, Text = caption, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog };
+        var l = new Label() { Left = 12, Top = 12, Text = text, AutoSize = true };
+        var t = new TextBox() { Left = 12, Top = 36, Width = 320 };
+        var ok = new Button() { Text = "OK", Left = 176, Width = 75, Top = 72, DialogResult = DialogResult.OK };
+        var cancel = new Button() { Text = "Annuller", Left = 257, Width = 75, Top = 72, DialogResult = DialogResult.Cancel };
+        f.Controls.AddRange([l, t, ok, cancel]); f.AcceptButton = ok; f.CancelButton = cancel;
+        return f.ShowDialog() == DialogResult.OK ? t.Text : null;
+    }
+}
