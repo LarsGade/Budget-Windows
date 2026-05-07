@@ -28,6 +28,7 @@ public class BudgetForm : Form
     public BudgetForm()
     {
         Text = "Budget";
+        ShowIcon = false;
         MinimumSize = new Size(860, 520);
         Size = new Size(980, 620);
 
@@ -76,7 +77,9 @@ public class BudgetForm : Form
         };
 
         var bottom = new Panel { Dock = DockStyle.Fill, Height = 40 };
+        var creditLabel = new Label { Text = "Udviklet af Lars Gade", AutoSize = true, ForeColor = Color.FromArgb(168, 168, 168), Dock = DockStyle.Left, Padding = new Padding(4, 10, 0, 0) };
         totalLabel.Dock = DockStyle.Right;
+        bottom.Controls.Add(creditLabel);
         bottom.Controls.Add(totalLabel);
 
         root.Controls.Add(top, 0, 0);
@@ -106,9 +109,21 @@ public class BudgetForm : Form
         grid.ColumnHeadersDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(59, 59, 59) : Color.FromArgb(220, 220, 220);
         grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
         grid.EnableHeadersVisualStyles = false;
+        grid.AllowUserToResizeColumns = false;
+        grid.AllowUserToResizeRows = false;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        grid.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
         grid.DefaultCellStyle.Font = new Font(appFontFamily, tableFontSize);
         grid.ColumnHeadersDefaultCellStyle.Font = new Font(appFontFamily, headingFontSize, FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = grid.ColumnHeadersDefaultCellStyle.BackColor;
+        grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = grid.ColumnHeadersDefaultCellStyle.ForeColor;
         totalLabel.Font = new Font(appFontFamily, 16, FontStyle.Bold);
+        if (MainMenuStrip is not null)
+        {
+            MainMenuStrip.BackColor = darkMode ? Color.FromArgb(42, 42, 42) : Color.FromArgb(244, 244, 244);
+            MainMenuStrip.ForeColor = darkMode ? Color.FromArgb(242, 242, 242) : Color.FromArgb(16, 16, 16);
+            MainMenuStrip.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColorTable(darkMode));
+        }
     }
 
     private void ChangeTableFontSize()
@@ -489,4 +504,17 @@ public static class Prompt
         f.Controls.AddRange([l, t, ok, cancel]); f.AcceptButton = ok; f.CancelButton = cancel;
         return f.ShowDialog() == DialogResult.OK ? t.Text : null;
     }
+}
+
+public class DarkMenuColorTable : ProfessionalColorTable
+{
+    private readonly bool dark;
+    public DarkMenuColorTable(bool darkMode) => dark = darkMode;
+    public override Color MenuItemSelected => dark ? Color.FromArgb(65, 65, 65) : base.MenuItemSelected;
+    public override Color MenuItemBorder => dark ? Color.FromArgb(90, 90, 90) : base.MenuItemBorder;
+    public override Color MenuBorder => dark ? Color.FromArgb(90, 90, 90) : base.MenuBorder;
+    public override Color ToolStripDropDownBackground => dark ? Color.FromArgb(42, 42, 42) : base.ToolStripDropDownBackground;
+    public override Color ImageMarginGradientBegin => dark ? Color.FromArgb(42, 42, 42) : base.ImageMarginGradientBegin;
+    public override Color ImageMarginGradientMiddle => dark ? Color.FromArgb(42, 42, 42) : base.ImageMarginGradientMiddle;
+    public override Color ImageMarginGradientEnd => dark ? Color.FromArgb(42, 42, 42) : base.ImageMarginGradientEnd;
 }
