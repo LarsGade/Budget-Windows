@@ -80,13 +80,13 @@ public class BudgetForm : Form
         };
 
         var bottom = new Panel { Dock = DockStyle.Fill, Height = 40 };
-        var creditLabel = new Label { Text = "Udviklet af Lars Gade", AutoSize = true, ForeColor = Color.FromArgb(168, 168, 168), Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+        var creditLabel = new Label { Text = "Udviklet af Lars Gade", AutoSize = true, ForeColor = Color.FromArgb(168, 168, 168), Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Font = new Font(appFontFamily, 8f) };
         totalLabel.Dock = DockStyle.Right;
         bottom.Controls.Add(creditLabel);
         bottom.Controls.Add(totalLabel);
         bottom.Resize += (_, _) =>
         {
-            creditLabel.Location = new Point(4, Math.Max(0, bottom.ClientSize.Height - creditLabel.Height - 2));
+            creditLabel.Location = new Point(2, Math.Max(0, bottom.ClientSize.Height - creditLabel.Height));
         };
 
         root.Controls.Add(top, 0, 0);
