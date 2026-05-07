@@ -44,6 +44,9 @@ public class BudgetForm : Form
         settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter...", null, (_, _) => ChangeHeadingFontSize());
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
+        settings.ForeColor = Color.White;
+        settings.MouseEnter += (_, _) => settings.ForeColor = Color.Black;
+        settings.MouseLeave += (_, _) => settings.ForeColor = Color.White;
         menu.Items.Add(settings);
         MainMenuStrip = menu;
 
