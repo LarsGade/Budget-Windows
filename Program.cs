@@ -203,7 +203,7 @@ public class BudgetForm : Form
             int days = (d.Date - DateTime.Today).Days;
             if (days is < 0 or > 5) continue;
             string dayTxt = days == 0 ? "i dag" : $"om {days} dage";
-            var lbl = new Label { AutoSize = true, Text = $"Reminder: '{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({d:dd-MM-yyyy})", BackColor = Color.FromArgb(146, 225, 138), ForeColor = Color.FromArgb(0, 59, 0), Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+            var lbl = new Label { AutoSize = true, Text = $"'{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({d:dd-MM-yyyy})", BackColor = Color.FromArgb(146, 225, 138), ForeColor = Color.FromArgb(0, 59, 0), Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
             reminderPanel.Controls.Add(lbl);
         }
     }
