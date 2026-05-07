@@ -47,6 +47,8 @@ public class BudgetForm : Form
         settings.ForeColor = Color.White;
         settings.MouseEnter += (_, _) => settings.ForeColor = Color.Black;
         settings.MouseLeave += (_, _) => settings.ForeColor = Color.White;
+        settings.DropDownOpened += (_, _) => settings.ForeColor = Color.Black;
+        settings.DropDownClosed += (_, _) => settings.ForeColor = Color.White;
         menu.Items.Add(settings);
         MainMenuStrip = menu;
 
