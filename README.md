@@ -29,3 +29,14 @@ dotnet run
 ```bash
 dotnet build -c Release
 ```
+
+
+## Build .exe (Windows)
+
+Kør fra projektmappen:
+
+```bat
+build_exe.bat
+```
+
+Dette laver en standalone `dist\Budget.exe`.
