@@ -18,7 +18,7 @@ public class BudgetForm : Form
     private List<Dictionary<string, string>> items = [];
     private string sortColumn = "Post";
     private bool sortDesc = false;
-    private bool darkMode = false;
+    private bool darkMode = true;
     private int tableFontSize = 9;
     private int headingFontSize = 10;
     private string appFontFamily = "Segoe UI";
@@ -38,7 +38,6 @@ public class BudgetForm : Form
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Tilføj 'Udløber'-kolonne", null, (_, _) => AddExpiryColumn());
         settings.DropDownItems.Add("Tilføj kolonne...", null, (_, _) => AddCustomColumn());
-        settings.DropDownItems.Add("Dark mode", null, (_, _) => { darkMode = !darkMode; ApplyTheme(); RefreshGrid(); });
         settings.DropDownItems.Add("Skrifttype i app...", null, (_, _) => ChangeAppFont());
         settings.DropDownItems.Add("Tekststørrelse i skema...", null, (_, _) => ChangeTableFontSize());
         settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter...", null, (_, _) => ChangeHeadingFontSize());
@@ -52,15 +51,20 @@ public class BudgetForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var top = new Panel { Dock = DockStyle.Fill, Height = 42 };
-        var addBtn = new Button { Text = "Tilføj post", Left = 0, Width = 110 };
-        var editBtn = new Button { Text = "Rediger post", Left = 120, Width = 110 };
-        var delBtn = new Button { Text = "Slet post", Left = 240, Width = 110 };
+        var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var buttonPanel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+        var addBtn = new Button { Text = "Tilføj post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
+        var editBtn = new Button { Text = "Rediger post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
+        var delBtn = new Button { Text = "Slet post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
         addBtn.Click += (_, _) => AddItem();
         editBtn.Click += (_, _) => EditItem();
         delBtn.Click += (_, _) => DeleteItem();
+        buttonPanel.Controls.AddRange([addBtn, editBtn, delBtn]);
         reminderPanel.Dock = DockStyle.Right;
-        top.Controls.AddRange([addBtn, editBtn, delBtn, reminderPanel]);
+        top.Controls.Add(buttonPanel, 0, 0);
+        top.Controls.Add(reminderPanel, 1, 0);
 
         grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
         grid.CellClick += (_, _) => { };
@@ -268,7 +272,7 @@ public class BudgetForm : Form
             {
                 columns = store.Columns;
                 items = store.Items;
-                darkMode = store.Settings.DarkMode;
+                darkMode = true;
                 sortColumn = store.Settings.SortColumn;
                 sortDesc = store.Settings.SortReverse;
                 tableFontSize = Math.Clamp(store.Settings.TableFontSize, 8, 22);
@@ -277,11 +281,7 @@ public class BudgetForm : Form
             }
         }
 
-        foreach (var required in DefaultColumns)
-        {
-            if (!columns.Contains(required))
-                throw new InvalidDataException($"Mangler obligatorisk kolonne: {required}");
-        }
+        EnsureDefaultColumns();
 
         return true;
     }
@@ -292,7 +292,21 @@ public class BudgetForm : Form
         var store = new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc, TableFontSize = tableFontSize, HeadingFontSize = headingFontSize, AppFontFamily = appFontFamily } };
         File.WriteAllText(DataFile, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
     }
-    private void LoadLocalData() { if (!File.Exists(DataFile)) return; var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile)); if (s != null) { columns = s.Columns; items = s.Items; darkMode = s.Settings.DarkMode; sortColumn = s.Settings.SortColumn; sortDesc = s.Settings.SortReverse; tableFontSize = Math.Clamp(s.Settings.TableFontSize, 8, 22); headingFontSize = Math.Clamp(s.Settings.HeadingFontSize, 8, 24); appFontFamily = string.IsNullOrWhiteSpace(s.Settings.AppFontFamily) ? appFontFamily : s.Settings.AppFontFamily; } }
+    private void LoadLocalData() { if (!File.Exists(DataFile)) return; var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile)); if (s != null) { columns = s.Columns; items = s.Items; darkMode = true; sortColumn = s.Settings.SortColumn; sortDesc = s.Settings.SortReverse; tableFontSize = Math.Clamp(s.Settings.TableFontSize, 8, 22); headingFontSize = Math.Clamp(s.Settings.HeadingFontSize, 8, 24); appFontFamily = string.IsNullOrWhiteSpace(s.Settings.AppFontFamily) ? appFontFamily : s.Settings.AppFontFamily; EnsureDefaultColumns(); } }
+
+    private void EnsureDefaultColumns()
+    {
+        foreach (var required in DefaultColumns)
+        {
+            if (!columns.Contains(required))
+                columns.Insert(Math.Min(columns.Count, Array.IndexOf(DefaultColumns, required)), required);
+        }
+        foreach (var row in items)
+        {
+            foreach (var required in DefaultColumns)
+                row.TryAdd(required, required == "Metode" ? MethodOptions[0] : "");
+        }
+    }
 
     private static string EscapeCsv(string value) => value.Contains(',') || value.Contains('"') ? $"\"{value.Replace("\"", "\"\"")}\"" : value;
 
