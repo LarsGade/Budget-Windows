@@ -19,6 +19,9 @@ public class BudgetForm : Form
     private string sortColumn = "Post";
     private bool sortDesc = false;
     private bool darkMode = false;
+    private int tableFontSize = 9;
+    private int headingFontSize = 10;
+    private string appFontFamily = "Segoe UI";
 
     private string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
 
@@ -36,6 +39,9 @@ public class BudgetForm : Form
         settings.DropDownItems.Add("Tilføj 'Udløber'-kolonne", null, (_, _) => AddExpiryColumn());
         settings.DropDownItems.Add("Tilføj kolonne...", null, (_, _) => AddCustomColumn());
         settings.DropDownItems.Add("Dark mode", null, (_, _) => { darkMode = !darkMode; ApplyTheme(); RefreshGrid(); });
+        settings.DropDownItems.Add("Skrifttype i app...", null, (_, _) => ChangeAppFont());
+        settings.DropDownItems.Add("Tekststørrelse i skema...", null, (_, _) => ChangeTableFontSize());
+        settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter...", null, (_, _) => ChangeHeadingFontSize());
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
         menu.Items.Add(settings);
@@ -89,6 +95,44 @@ public class BudgetForm : Form
         grid.ColumnHeadersDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(59, 59, 59) : Color.FromArgb(220, 220, 220);
         grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
         grid.EnableHeadersVisualStyles = false;
+        grid.DefaultCellStyle.Font = new Font(appFontFamily, tableFontSize);
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font(appFontFamily, headingFontSize, FontStyle.Bold);
+        totalLabel.Font = new Font(appFontFamily, 16, FontStyle.Bold);
+    }
+
+    private void ChangeTableFontSize()
+    {
+        var value = Prompt.Show("Vælg tekststørrelse for budgetskema (8-22):", "Tekststørrelse", tableFontSize.ToString());
+        if (!int.TryParse(value, out var size)) return;
+        tableFontSize = Math.Clamp(size, 8, 22);
+        ApplyTheme();
+        RefreshGrid();
+    }
+
+    private void ChangeHeadingFontSize()
+    {
+        var value = Prompt.Show("Vælg skriftstørrelse for kolonneoverskrifter (8-24):", "Skriftstørrelse", headingFontSize.ToString());
+        if (!int.TryParse(value, out var size)) return;
+        headingFontSize = Math.Clamp(size, 8, 24);
+        ApplyTheme();
+        RefreshGrid();
+    }
+
+    private void ChangeAppFont()
+    {
+        var value = Prompt.Show("Skriv navnet på skrifttypen for hele appen:", "Skrifttype", appFontFamily);
+        if (string.IsNullOrWhiteSpace(value)) return;
+        try
+        {
+            using var testFont = new Font(value.Trim(), 10);
+            appFontFamily = testFont.FontFamily.Name;
+            ApplyTheme();
+            RefreshGrid();
+        }
+        catch
+        {
+            MessageBox.Show("Skrifttypen findes ikke på systemet.", "Fejl");
+        }
     }
 
     private void BuildColumns()
@@ -153,7 +197,7 @@ public class BudgetForm : Form
 
     private void OpenItemDialog(Dictionary<string, string>? initial, Action<Dictionary<string, string>> onSave)
     {
-        using var dlg = new ItemForm(columns, initial, MethodOptions);
+        using var dlg = new ItemForm(columns, initial, MethodOptions, appFontFamily);
         if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null) onSave(dlg.Result);
     }
 
@@ -198,7 +242,7 @@ public class BudgetForm : Form
             lines.AddRange(items.Select(it => string.Join(",", columns.Select(c => EscapeCsv(it.GetValueOrDefault(c, ""))))));
             File.WriteAllLines(sfd.FileName, lines);
         }
-        else File.WriteAllText(sfd.FileName, JsonSerializer.Serialize(new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode } }, new JsonSerializerOptions { WriteIndented = true }));
+        else File.WriteAllText(sfd.FileName, JsonSerializer.Serialize(new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc, TableFontSize = tableFontSize, HeadingFontSize = headingFontSize, AppFontFamily = appFontFamily } }, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private bool LoadFromDialog()
@@ -227,6 +271,9 @@ public class BudgetForm : Form
                 darkMode = store.Settings.DarkMode;
                 sortColumn = store.Settings.SortColumn;
                 sortDesc = store.Settings.SortReverse;
+                tableFontSize = Math.Clamp(store.Settings.TableFontSize, 8, 22);
+                headingFontSize = Math.Clamp(store.Settings.HeadingFontSize, 8, 24);
+                appFontFamily = string.IsNullOrWhiteSpace(store.Settings.AppFontFamily) ? appFontFamily : store.Settings.AppFontFamily;
             }
         }
 
@@ -242,10 +289,10 @@ public class BudgetForm : Form
     private void SaveLocalData()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
-        var store = new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc } };
+        var store = new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc, TableFontSize = tableFontSize, HeadingFontSize = headingFontSize, AppFontFamily = appFontFamily } };
         File.WriteAllText(DataFile, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
     }
-    private void LoadLocalData() { if (!File.Exists(DataFile)) return; var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile)); if (s != null) { columns = s.Columns; items = s.Items; darkMode = s.Settings.DarkMode; sortColumn = s.Settings.SortColumn; sortDesc = s.Settings.SortReverse; } }
+    private void LoadLocalData() { if (!File.Exists(DataFile)) return; var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile)); if (s != null) { columns = s.Columns; items = s.Items; darkMode = s.Settings.DarkMode; sortColumn = s.Settings.SortColumn; sortDesc = s.Settings.SortReverse; tableFontSize = Math.Clamp(s.Settings.TableFontSize, 8, 22); headingFontSize = Math.Clamp(s.Settings.HeadingFontSize, 8, 24); appFontFamily = string.IsNullOrWhiteSpace(s.Settings.AppFontFamily) ? appFontFamily : s.Settings.AppFontFamily; } }
 
     private static string EscapeCsv(string value) => value.Contains(',') || value.Contains('"') ? $"\"{value.Replace("\"", "\"\"")}\"" : value;
 
@@ -288,7 +335,7 @@ public class ItemForm : Form
     private readonly ComboBox methodCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox otherMethod = new();
 
-    public ItemForm(List<string> columns, Dictionary<string, string>? initial, string[] methods)
+    public ItemForm(List<string> columns, Dictionary<string, string>? initial, string[] methods, string appFontFamily)
     {
         Text = "Tilføj/rediger post"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterParent; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
@@ -310,8 +357,27 @@ public class ItemForm : Form
             }
             else
             {
-                var tb = new TextBox { Width = 240, Text = initial?.GetValueOrDefault(col, "") ?? "" };
-                layout.Controls.Add(tb, 1, row); controls[col] = tb;
+                if (col == "Udløber")
+                {
+                    var p = new FlowLayoutPanel { AutoSize = true };
+                    var tb = new TextBox { Width = 160, Text = initial?.GetValueOrDefault(col, "") ?? "" };
+                    var pick = new Button { Text = "Vælg dato", AutoSize = true };
+                    pick.Click += (_, _) =>
+                    {
+                        using var dateForm = new DatePickerForm(tb.Text, appFontFamily);
+                        if (dateForm.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dateForm.SelectedDate))
+                            tb.Text = dateForm.SelectedDate;
+                    };
+                    p.Controls.Add(tb);
+                    p.Controls.Add(pick);
+                    layout.Controls.Add(p, 1, row);
+                    controls[col] = tb;
+                }
+                else
+                {
+                    var tb = new TextBox { Width = 240, Text = initial?.GetValueOrDefault(col, "") ?? "" };
+                    layout.Controls.Add(tb, 1, row); controls[col] = tb;
+                }
             }
             row++;
         }
@@ -340,15 +406,46 @@ public class ItemForm : Form
 }
 
 public class Store { public List<string> Columns { get; set; } = []; public List<Dictionary<string, string>> Items { get; set; } = []; public Settings Settings { get; set; } = new(); }
-public class Settings { [JsonPropertyName("dark_mode")] public bool DarkMode { get; set; } [JsonPropertyName("sort_column")] public string SortColumn { get; set; } = "Post"; [JsonPropertyName("sort_reverse")] public bool SortReverse { get; set; } }
+public class Settings {
+    [JsonPropertyName("dark_mode")] public bool DarkMode { get; set; }
+    [JsonPropertyName("sort_column")] public string SortColumn { get; set; } = "Post";
+    [JsonPropertyName("sort_reverse")] public bool SortReverse { get; set; }
+    [JsonPropertyName("table_font_size")] public int TableFontSize { get; set; } = 9;
+    [JsonPropertyName("heading_font_size")] public int HeadingFontSize { get; set; } = 10;
+    [JsonPropertyName("app_font_family")] public string AppFontFamily { get; set; } = "Segoe UI";
+}
+
+public class DatePickerForm : Form
+{
+    public string? SelectedDate { get; private set; }
+    public DatePickerForm(string initialValue, string appFontFamily)
+    {
+        Text = "Vælg udløbsdato";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        StartPosition = FormStartPosition.CenterParent;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        var picker = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "dd-MM-yyyy", Width = 140 };
+        if (DateTime.TryParseExact(initialValue, "dd-MM-yyyy", null, DateTimeStyles.None, out var dt)) picker.Value = dt;
+        var ok = new Button { Text = "Vælg", DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Annuller", DialogResult = DialogResult.Cancel };
+        ok.Click += (_, _) => SelectedDate = picker.Value.ToString("dd-MM-yyyy");
+        var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12) };
+        panel.Controls.Add(picker); panel.Controls.Add(ok); panel.Controls.Add(cancel);
+        Controls.Add(panel);
+        Font = new Font(appFontFamily, 10);
+        AcceptButton = ok;
+        CancelButton = cancel;
+    }
+}
 
 public static class Prompt
 {
-    public static string? Show(string text, string caption)
+    public static string? Show(string text, string caption, string initialValue = "")
     {
         using var f = new Form() { Width = 360, Height = 150, Text = caption, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog };
         var l = new Label() { Left = 12, Top = 12, Text = text, AutoSize = true };
-        var t = new TextBox() { Left = 12, Top = 36, Width = 320 };
+        var t = new TextBox() { Left = 12, Top = 36, Width = 320, Text = initialValue };
         var ok = new Button() { Text = "OK", Left = 176, Width = 75, Top = 72, DialogResult = DialogResult.OK };
         var cancel = new Button() { Text = "Annuller", Left = 257, Width = 75, Top = 72, DialogResult = DialogResult.Cancel };
         f.Controls.AddRange([l, t, ok, cancel]); f.AcceptButton = ok; f.CancelButton = cancel;
