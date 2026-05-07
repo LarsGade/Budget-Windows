@@ -10,7 +10,7 @@ public class BudgetForm : Form
     private const string ExpiryColumn = "Udløber";
     private static readonly string[] MethodOptions = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"];
 
-    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = false, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, RowHeadersVisible = false };
+    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = false, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
     private readonly Label totalLabel = new() { AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), Text = "0 kr." };
     private readonly FlowLayoutPanel reminderPanel = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
 
@@ -68,6 +68,12 @@ public class BudgetForm : Form
 
         grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
         grid.CellClick += (_, _) => { };
+        grid.MouseDown += (_, e) =>
+        {
+            var hit = grid.HitTest(e.X, e.Y);
+            if (hit.Type == DataGridViewHitTestType.None)
+                grid.ClearSelection();
+        };
 
         var bottom = new Panel { Dock = DockStyle.Fill, Height = 40 };
         totalLabel.Dock = DockStyle.Right;
@@ -79,6 +85,7 @@ public class BudgetForm : Form
 
         Controls.Add(root);
         Controls.Add(menu);
+        RegisterDeselectHandlers(this);
 
         LoadLocalData();
         ApplyTheme();
@@ -147,8 +154,25 @@ public class BudgetForm : Form
             var c = new DataGridViewTextBoxColumn { Name = col, HeaderText = col + (sortColumn == col ? (sortDesc ? " ↓" : " ↑") : "") };
             if (col == "Beløb") c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             if (col == ExpiryColumn) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-            c.Width = col switch { "Beløb" => 130, ExpiryColumn => 170, "Post" or "Udbyder" => 220, _ => 170 };
+            c.FillWeight = col switch { "Beløb" => 16, ExpiryColumn => 20, "Post" or "Udbyder" => 28, _ => 22 };
             grid.Columns.Add(c);
+        }
+    }
+
+    private void RegisterDeselectHandlers(Control parent)
+    {
+        foreach (Control control in parent.Controls)
+        {
+            if (control != grid)
+            {
+                control.MouseDown += (_, _) =>
+                {
+                    if (grid.Focused || grid.SelectedRows.Count > 0)
+                        grid.ClearSelection();
+                };
+            }
+            if (control.HasChildren)
+                RegisterDeselectHandlers(control);
         }
     }
 
