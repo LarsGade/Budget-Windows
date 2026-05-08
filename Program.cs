@@ -1,8 +1,16 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-ApplicationConfiguration.Initialize();
-Application.Run(new BudgetForm());
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new BudgetForm());
+    }
+}
 
 public class BudgetForm : Form
 {
