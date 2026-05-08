@@ -327,17 +327,7 @@ public class BudgetForm : Form
         {
             var store = JsonSerializer.Deserialize<Store>(File.ReadAllText(ofd.FileName), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             if (store != null)
-            {
-                columns = store.Columns ?? [..DefaultColumns];
-                items = store.Items ?? [];
-                var settings = store.Settings ?? new Settings();
-                darkMode = settings.DarkMode;
-                sortColumn = string.IsNullOrWhiteSpace(settings.SortColumn) ? "Post" : settings.SortColumn;
-                sortDesc = settings.SortReverse;
-                tableFontSize = Math.Clamp(settings.TableFontSize, 8, 22);
-                headingFontSize = Math.Clamp(settings.HeadingFontSize, 8, 24);
-                appFontFamily = string.IsNullOrWhiteSpace(settings.AppFontFamily) ? appFontFamily : settings.AppFontFamily;
-            }
+                ApplyLoadedStore(store);
         }
 
         EnsureDefaultColumns();
@@ -351,7 +341,60 @@ public class BudgetForm : Form
         var store = new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc, TableFontSize = tableFontSize, HeadingFontSize = headingFontSize, AppFontFamily = appFontFamily } };
         File.WriteAllText(DataFile, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
     }
-    private void LoadLocalData() { if (!File.Exists(DataFile)) return; var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }); if (s != null) { columns = s.Columns ?? [..DefaultColumns]; items = s.Items ?? []; var settings = s.Settings ?? new Settings(); darkMode = settings.DarkMode; sortColumn = string.IsNullOrWhiteSpace(settings.SortColumn) ? "Post" : settings.SortColumn; sortDesc = settings.SortReverse; tableFontSize = Math.Clamp(settings.TableFontSize, 8, 22); headingFontSize = Math.Clamp(settings.HeadingFontSize, 8, 24); appFontFamily = string.IsNullOrWhiteSpace(settings.AppFontFamily) ? appFontFamily : settings.AppFontFamily; EnsureDefaultColumns(); } }
+    private void LoadLocalData()
+    {
+        if (!File.Exists(DataFile)) return;
+        try
+        {
+            var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (s != null)
+                ApplyLoadedStore(s);
+        }
+        catch
+        {
+            columns = [..DefaultColumns];
+            items = [];
+        }
+    }
+
+    private void ApplyLoadedStore(Store store)
+    {
+        columns = store.Columns?.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct().ToList() ?? [..DefaultColumns];
+        if (columns.Count == 0)
+            columns = [..DefaultColumns];
+
+        items = store.Items?.Where(row => row != null).Select(row => row.ToDictionary(kvp => kvp.Key, kvp => kvp.Value ?? "")).ToList() ?? [];
+
+        var settings = store.Settings ?? new Settings();
+        darkMode = settings.DarkMode;
+        sortColumn = string.IsNullOrWhiteSpace(settings.SortColumn) ? "Post" : settings.SortColumn;
+        sortDesc = settings.SortReverse;
+        tableFontSize = Math.Clamp(settings.TableFontSize <= 0 ? 9 : settings.TableFontSize, 8, 22);
+        headingFontSize = Math.Clamp(settings.HeadingFontSize <= 0 ? 10 : settings.HeadingFontSize, 8, 24);
+        appFontFamily = ResolveFontFamily(settings.AppFontFamily, appFontFamily);
+
+        EnsureDefaultColumns();
+
+        if (!columns.Contains(sortColumn))
+            sortColumn = "Post";
+    }
+
+    private static string ResolveFontFamily(string? candidate, string fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(candidate))
+        {
+            try
+            {
+                using var testFont = new Font(candidate.Trim(), 10);
+                return testFont.FontFamily.Name;
+            }
+            catch
+            {
+            }
+        }
+
+        return fallback;
+    }
 
     private void EnsureDefaultColumns()
     {
