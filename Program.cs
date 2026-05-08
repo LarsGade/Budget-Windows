@@ -235,6 +235,8 @@ public class BudgetForm : Form
         totalLabel.Text = FormatDkk(total.ToString());
         RefreshReminders();
         SaveLocalData();
+        grid.ClearSelection();
+        grid.CurrentCell = null;
     }
 
     private void RefreshReminders()
