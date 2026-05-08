@@ -52,11 +52,7 @@ public class BudgetForm : Form
         settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter...", null, (_, _) => ChangeHeadingFontSize());
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
-        settings.ForeColor = Color.White;
-        settings.MouseEnter += (_, _) => settings.ForeColor = Color.Black;
-        settings.MouseLeave += (_, _) => settings.ForeColor = Color.White;
-        settings.DropDownOpened += (_, _) => settings.ForeColor = Color.Black;
-        settings.DropDownClosed += (_, _) => settings.ForeColor = Color.White;
+        ConfigureSettingsMenuColors(settings);
         menu.Items.Add(settings);
         MainMenuStrip = menu;
 
@@ -111,6 +107,22 @@ public class BudgetForm : Form
         ApplyTheme();
         RefreshGrid();
         FormClosing += (_, _) => SaveLocalData();
+    }
+
+    private static void ConfigureSettingsMenuColors(ToolStripMenuItem settings)
+    {
+        settings.ForeColor = Color.White;
+        settings.MouseEnter += (_, _) => settings.ForeColor = Color.Black;
+        settings.MouseLeave += (_, _) => settings.ForeColor = Color.White;
+        settings.DropDownOpened += (_, _) => settings.ForeColor = Color.Black;
+        settings.DropDownClosed += (_, _) => settings.ForeColor = Color.White;
+
+        foreach (var item in settings.DropDownItems.OfType<ToolStripMenuItem>())
+        {
+            item.ForeColor = Color.White;
+            item.MouseEnter += (_, _) => item.ForeColor = Color.Black;
+            item.MouseLeave += (_, _) => item.ForeColor = Color.White;
+        }
     }
 
     private void ApplyTheme()
@@ -581,8 +593,8 @@ public class DarkMenuColorTable : ProfessionalColorTable
 {
     private readonly bool dark;
     public DarkMenuColorTable(bool darkMode) => dark = darkMode;
-    public override Color MenuItemSelected => dark ? Color.FromArgb(65, 65, 65) : base.MenuItemSelected;
-    public override Color MenuItemBorder => dark ? Color.FromArgb(90, 90, 90) : base.MenuItemBorder;
+    public override Color MenuItemSelected => dark ? Color.FromArgb(220, 220, 220) : Color.FromArgb(230, 230, 230);
+    public override Color MenuItemBorder => dark ? Color.FromArgb(180, 180, 180) : Color.FromArgb(205, 205, 205);
     public override Color MenuBorder => dark ? Color.FromArgb(90, 90, 90) : base.MenuBorder;
     public override Color ToolStripDropDownBackground => dark ? Color.FromArgb(42, 42, 42) : base.ToolStripDropDownBackground;
     public override Color ImageMarginGradientBegin => dark ? Color.FromArgb(42, 42, 42) : base.ImageMarginGradientBegin;
