@@ -271,7 +271,17 @@ public class BudgetForm : Form
     private static int ParseAmount(string s) => int.TryParse(s.Replace(".", "").Replace(" ", "").Replace("kr", "", StringComparison.OrdinalIgnoreCase).Trim(), out var v) ? v : 0;
     private static string FormatDkk(string s) => $"{ParseAmount(s):N0}".Replace(",", ".") + " kr.";
 
-    private void ExportBudget() => SaveWithDialog();
+    private void ExportBudget()
+    {
+        try
+        {
+            SaveWithDialog();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Kunne ikke eksportere: {ex.Message}", "Fejl");
+        }
+    }
     private void ImportBudget()
     {
         try
@@ -315,17 +325,18 @@ public class BudgetForm : Form
         }
         else
         {
-            var store = JsonSerializer.Deserialize<Store>(File.ReadAllText(ofd.FileName));
+            var store = JsonSerializer.Deserialize<Store>(File.ReadAllText(ofd.FileName), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             if (store != null)
             {
-                columns = store.Columns;
-                items = store.Items;
-                darkMode = true;
-                sortColumn = store.Settings.SortColumn;
-                sortDesc = store.Settings.SortReverse;
-                tableFontSize = Math.Clamp(store.Settings.TableFontSize, 8, 22);
-                headingFontSize = Math.Clamp(store.Settings.HeadingFontSize, 8, 24);
-                appFontFamily = string.IsNullOrWhiteSpace(store.Settings.AppFontFamily) ? appFontFamily : store.Settings.AppFontFamily;
+                columns = store.Columns ?? [..DefaultColumns];
+                items = store.Items ?? [];
+                var settings = store.Settings ?? new Settings();
+                darkMode = settings.DarkMode;
+                sortColumn = string.IsNullOrWhiteSpace(settings.SortColumn) ? "Post" : settings.SortColumn;
+                sortDesc = settings.SortReverse;
+                tableFontSize = Math.Clamp(settings.TableFontSize, 8, 22);
+                headingFontSize = Math.Clamp(settings.HeadingFontSize, 8, 24);
+                appFontFamily = string.IsNullOrWhiteSpace(settings.AppFontFamily) ? appFontFamily : settings.AppFontFamily;
             }
         }
 
@@ -340,7 +351,7 @@ public class BudgetForm : Form
         var store = new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc, TableFontSize = tableFontSize, HeadingFontSize = headingFontSize, AppFontFamily = appFontFamily } };
         File.WriteAllText(DataFile, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
     }
-    private void LoadLocalData() { if (!File.Exists(DataFile)) return; var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile)); if (s != null) { columns = s.Columns; items = s.Items; darkMode = true; sortColumn = s.Settings.SortColumn; sortDesc = s.Settings.SortReverse; tableFontSize = Math.Clamp(s.Settings.TableFontSize, 8, 22); headingFontSize = Math.Clamp(s.Settings.HeadingFontSize, 8, 24); appFontFamily = string.IsNullOrWhiteSpace(s.Settings.AppFontFamily) ? appFontFamily : s.Settings.AppFontFamily; EnsureDefaultColumns(); } }
+    private void LoadLocalData() { if (!File.Exists(DataFile)) return; var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }); if (s != null) { columns = s.Columns ?? [..DefaultColumns]; items = s.Items ?? []; var settings = s.Settings ?? new Settings(); darkMode = settings.DarkMode; sortColumn = string.IsNullOrWhiteSpace(settings.SortColumn) ? "Post" : settings.SortColumn; sortDesc = settings.SortReverse; tableFontSize = Math.Clamp(settings.TableFontSize, 8, 22); headingFontSize = Math.Clamp(settings.HeadingFontSize, 8, 24); appFontFamily = string.IsNullOrWhiteSpace(settings.AppFontFamily) ? appFontFamily : settings.AppFontFamily; EnsureDefaultColumns(); } }
 
     private void EnsureDefaultColumns()
     {
