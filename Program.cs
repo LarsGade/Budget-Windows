@@ -106,6 +106,11 @@ public class BudgetForm : Form
         LoadLocalData();
         ApplyTheme();
         RefreshGrid();
+        Shown += (_, _) => BeginInvoke(new Action(() =>
+        {
+            grid.ClearSelection();
+            grid.CurrentCell = null;
+        }));
         FormClosing += (_, _) => SaveLocalData();
     }
 
