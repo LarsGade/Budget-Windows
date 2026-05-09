@@ -39,6 +39,7 @@ public class BudgetForm : Form
         ShowIcon = false;
         MinimumSize = new Size(860, 520);
         Size = new Size(980, 620);
+        StartPosition = FormStartPosition.CenterScreen;
 
         var menu = new MenuStrip();
         var settings = new ToolStripMenuItem("Indstillinger");
