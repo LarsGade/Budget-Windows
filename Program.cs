@@ -239,9 +239,35 @@ public class BudgetForm : Form
         }
         totalLabel.Text = FormatDkk(total.ToString());
         RefreshReminders();
+        AutoResizeWindowToFitGrid();
         SaveLocalData();
         grid.ClearSelection();
         grid.CurrentCell = null;
+    }
+
+    private void AutoResizeWindowToFitGrid()
+    {
+        if (grid.Columns.Count == 0) return;
+
+        grid.AutoResizeColumns(DataGridViewAutoSizeColumnsMode.AllCells);
+
+        const int extraColumnPadding = 36;
+        int gridContentWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + extraColumnPadding;
+
+        int rowCount = Math.Max(1, grid.Rows.Count);
+        int rowsHeight = rowCount * grid.RowTemplate.Height;
+        int reminderHeight = reminderPanel.PreferredSize.Height;
+        int desiredClientHeight = 260 + rowsHeight + reminderHeight;
+
+        int desiredClientWidth = 180 + gridContentWidth;
+
+        var screenBounds = Screen.FromControl(this).WorkingArea;
+        int maxWidth = screenBounds.Width - 40;
+        int maxHeight = screenBounds.Height - 40;
+
+        int targetWidth = Math.Clamp(desiredClientWidth, MinimumSize.Width, maxWidth);
+        int targetHeight = Math.Clamp(desiredClientHeight, MinimumSize.Height, maxHeight);
+        Size = new Size(targetWidth, targetHeight);
     }
 
     private void RefreshReminders()
