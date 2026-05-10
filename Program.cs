@@ -277,11 +277,11 @@ public class BudgetForm : Form
         if (!columns.Contains(ExpiryColumn)) return;
         foreach (var it in items)
         {
-            if (!DateTime.TryParseExact(it.GetValueOrDefault(ExpiryColumn, ""), "dd-MM-yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) continue;
+            if (!ExpiryDateUtils.TryParse(it.GetValueOrDefault(ExpiryColumn, ""), out var d)) continue;
             int days = (d.Date - DateTime.Today).Days;
             if (days is < 0 or > 5) continue;
             string dayTxt = days == 0 ? "i dag" : $"om {days} dage";
-            var lbl = new Label { AutoSize = true, Text = $"'{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({d:dd-MM-yyyy})", BackColor = Color.FromArgb(146, 225, 138), ForeColor = Color.FromArgb(0, 59, 0), Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+            var lbl = new Label { AutoSize = true, Text = $"'{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({ExpiryDateUtils.Format(d)})", BackColor = Color.FromArgb(146, 225, 138), ForeColor = Color.FromArgb(0, 59, 0), Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
             reminderPanel.Controls.Add(lbl);
         }
     }
@@ -316,7 +316,7 @@ public class BudgetForm : Form
         Func<Dictionary<string, string>, object> key = r => sortColumn switch
         {
             "Beløb" => ParseAmount(r.GetValueOrDefault(sortColumn, "0")),
-            ExpiryColumn => DateTime.TryParseExact(r.GetValueOrDefault(sortColumn, ""), "dd-MM-yyyy", null, DateTimeStyles.None, out var d) ? d : DateTime.MaxValue,
+            ExpiryColumn => ExpiryDateUtils.TryParse(r.GetValueOrDefault(sortColumn, ""), out var d) ? d : DateTime.MaxValue,
             _ => r.GetValueOrDefault(sortColumn, "").ToLowerInvariant()
         };
         items = sortDesc ? items.OrderByDescending(key).ToList() : items.OrderBy(key).ToList();
@@ -570,9 +570,27 @@ public class ItemForm : Form
         if (!int.TryParse(d.GetValueOrDefault("Beløb", "").Replace(".", "").Replace(" ", ""), out var amt)) { MessageBox.Show("'Beløb' skal være et helt tal i kroner uden decimaler.", "Fejl"); return; }
         d["Beløb"] = amt.ToString();
         if (d["Metode"] == "Andet") { if (string.IsNullOrWhiteSpace(otherMethod.Text)) { MessageBox.Show("Skriv en metode, når du vælger 'Andet'.", "Fejl"); return; } d["Metode"] = otherMethod.Text.Trim(); }
-        if (d.TryGetValue("Udløber", out var exp) && !string.IsNullOrWhiteSpace(exp) && !DateTime.TryParseExact(exp, "dd-MM-yyyy", null, DateTimeStyles.None, out _)) { MessageBox.Show("Udløber skal være en gyldig dato.", "Fejl"); return; }
+        if (d.TryGetValue("Udløber", out var exp) && !string.IsNullOrWhiteSpace(exp))
+        {
+            if (!ExpiryDateUtils.TryParse(exp, out var parsedExpiry)) { MessageBox.Show("Udløber skal være en gyldig dato.", "Fejl"); return; }
+            d["Udløber"] = ExpiryDateUtils.Format(parsedExpiry);
+        }
         Result = d; DialogResult = DialogResult.OK; Close();
     }
+}
+
+
+
+public static class ExpiryDateUtils
+{
+    private static readonly CultureInfo DanishCulture = CultureInfo.GetCultureInfo("da-DK");
+    public const string DisplayFormat = "dd. MMM. yyyy";
+    private static readonly string[] AcceptedFormats = [DisplayFormat, "dd-MM-yyyy"];
+
+    public static bool TryParse(string? value, out DateTime date) =>
+        DateTime.TryParseExact(value, AcceptedFormats, DanishCulture, DateTimeStyles.AllowWhiteSpaces, out date);
+
+    public static string Format(DateTime date) => date.ToString(DisplayFormat, DanishCulture).ToLowerInvariant();
 }
 
 public class Store { public List<string> Columns { get; set; } = []; public List<Dictionary<string, string>> Items { get; set; } = []; public Settings Settings { get; set; } = new(); }
@@ -595,11 +613,11 @@ public class DatePickerForm : Form
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
         MinimizeBox = false;
-        var picker = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "dd-MM-yyyy", Width = 140 };
-        if (DateTime.TryParseExact(initialValue, "dd-MM-yyyy", null, DateTimeStyles.None, out var dt)) picker.Value = dt;
+        var picker = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = ExpiryDateUtils.DisplayFormat, Width = 140 };
+        if (ExpiryDateUtils.TryParse(initialValue, out var dt)) picker.Value = dt;
         var ok = new Button { Text = "Vælg", DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "Annuller", DialogResult = DialogResult.Cancel };
-        ok.Click += (_, _) => SelectedDate = picker.Value.ToString("dd-MM-yyyy");
+        ok.Click += (_, _) => SelectedDate = ExpiryDateUtils.Format(picker.Value);
         var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12) };
         panel.Controls.Add(picker); panel.Controls.Add(ok); panel.Controls.Add(cancel);
         Controls.Add(panel);
