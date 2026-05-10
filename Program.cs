@@ -320,7 +320,11 @@ public class BudgetForm : Form
     private void AddCustomColumn() { var c = Prompt.Show("Navn på ny kolonne:", "Ny kolonne"); if (string.IsNullOrWhiteSpace(c) || columns.Contains(c)) return; columns.Add(c); foreach (var it in items) it.TryAdd(c, ""); RefreshGrid(); }
     private void AddExpiryColumn() { if (columns.Contains(ExpiryColumn)) { MessageBox.Show("Kolonnen 'Udløber' findes allerede.", "Info"); return; } columns.Add(ExpiryColumn); foreach (var it in items) it.TryAdd(ExpiryColumn, ""); RefreshGrid(); }
     private void ResetData() { if (MessageBox.Show("Slet alle poster og kolonner?", "Nulstil", MessageBoxButtons.YesNo) != DialogResult.Yes) return; columns = [..DefaultColumns]; items = []; RefreshGrid(); }
-    private void SortBy(string c) { if (sortColumn == c) sortDesc = !sortDesc; else { sortColumn = c; sortDesc = false; } RefreshGrid(); }
+    private void SortBy(string c)
+    {
+        if (sortColumn == c) sortDesc = !sortDesc; else { sortColumn = c; sortDesc = false; }
+        RefreshRowsForSorting();
+    }
     private void SortItems()
     {
         Func<Dictionary<string, string>, object> key = r => sortColumn switch
@@ -331,6 +335,30 @@ public class BudgetForm : Form
         };
         items = sortDesc ? items.OrderByDescending(key).ToList() : items.OrderBy(key).ToList();
     }
+    private void RefreshRowsForSorting()
+    {
+        SortItems();
+        foreach (DataGridViewColumn column in grid.Columns)
+            column.HeaderCell.SortGlyphDirection = SortOrder.None;
+        if (grid.Columns.Contains(sortColumn))
+            grid.Columns[sortColumn].HeaderCell.SortGlyphDirection = sortDesc ? SortOrder.Descending : SortOrder.Ascending;
+
+        grid.Rows.Clear();
+        int total = 0;
+        foreach (var item in items)
+        {
+            total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
+            var row = columns.Select(c => c == "Beløb" ? FormatDkk(item.GetValueOrDefault(c, "0")) : item.GetValueOrDefault(c, "")).ToArray();
+            grid.Rows.Add(row);
+        }
+
+        totalLabel.Text = FormatDkk(total.ToString());
+        RefreshReminders();
+        SaveLocalData();
+        grid.ClearSelection();
+        grid.CurrentCell = null;
+    }
+
 
     private static int ParseAmount(string s) => int.TryParse(s.Replace(".", "").Replace(" ", "").Replace("kr", "", StringComparison.OrdinalIgnoreCase).Trim(), out var v) ? v : 0;
     private static string FormatDkk(string s) => $"{ParseAmount(s):N0}".Replace(",", ".") + " kr.";
