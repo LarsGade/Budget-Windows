@@ -201,12 +201,15 @@ public class BudgetForm : Form
         grid.Columns.Clear();
         foreach (var col in columns)
         {
-            var c = new DataGridViewTextBoxColumn { Name = col, HeaderText = col + (sortColumn == col ? (sortDesc ? " ↓" : " ↑") : "") };
+            var c = new DataGridViewTextBoxColumn { Name = col, HeaderText = col };
             if (col == "Beløb") c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             if (col == ExpiryColumn) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             c.FillWeight = col switch { "Beløb" => 16, ExpiryColumn => 20, "Post" or "Udbyder" => 28, _ => 22 };
             grid.Columns.Add(c);
         }
+
+        if (grid.Columns.Contains(sortColumn))
+            grid.Columns[sortColumn].HeaderCell.SortGlyphDirection = sortDesc ? SortOrder.Descending : SortOrder.Ascending;
     }
 
     private void RegisterDeselectHandlers(Control parent)
