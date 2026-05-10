@@ -231,8 +231,16 @@ public class BudgetForm : Form
 
     private void RefreshGrid()
     {
+        var previousWidths = grid.Columns.Cast<DataGridViewColumn>()
+            .ToDictionary(c => c.Name, c => c.Width);
+
         SortItems();
         BuildColumns();
+
+        foreach (DataGridViewColumn column in grid.Columns)
+            if (previousWidths.TryGetValue(column.Name, out var width))
+                column.Width = width;
+
         grid.Rows.Clear();
         int total = 0;
         foreach (var item in items)
