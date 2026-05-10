@@ -250,7 +250,6 @@ public class BudgetForm : Form
     {
         if (grid.Columns.Count == 0) return;
 
-        grid.AutoResizeColumns(DataGridViewAutoSizeColumnsMode.AllCells);
 
         const int extraColumnPadding = 36;
         int gridContentWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + extraColumnPadding;
@@ -584,13 +583,18 @@ public class ItemForm : Form
 public static class ExpiryDateUtils
 {
     private static readonly CultureInfo DanishCulture = CultureInfo.GetCultureInfo("da-DK");
-    public const string DisplayFormat = "dd. MMM. yyyy";
+    public const string DisplayFormat = "dd. MMM yyyy";
     private static readonly string[] AcceptedFormats = [DisplayFormat, "dd-MM-yyyy"];
 
     public static bool TryParse(string? value, out DateTime date) =>
         DateTime.TryParseExact(value, AcceptedFormats, DanishCulture, DateTimeStyles.AllowWhiteSpaces, out date);
 
-    public static string Format(DateTime date) => date.ToString(DisplayFormat, DanishCulture).ToLowerInvariant();
+    public static string Format(DateTime date)
+    {
+        var month = date.ToString("MMMM", DanishCulture).ToLowerInvariant();
+        var shortMonth = month.Length >= 3 ? month[..3] : month;
+        return $"{date:dd}. {shortMonth}. {date:yyyy}";
+    }
 }
 
 public class Store { public List<string> Columns { get; set; } = []; public List<Dictionary<string, string>> Items { get; set; } = []; public Settings Settings { get; set; } = new(); }
