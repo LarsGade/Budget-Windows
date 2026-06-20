@@ -39,6 +39,7 @@ public class BudgetForm : Form
     private bool openMinimized = false;
     private bool showOnlyInTray = false;
     private bool isExiting = false;
+    private bool initialWindowStateApplied = false;
     private MenuStrip? menu;
     private ToolStripMenuItem? settingsMenuItem;
     private ToolStripMenuItem? languageMenuItem;
@@ -156,15 +157,7 @@ public class BudgetForm : Form
         ApplyTheme();
         ApplyTaskbarVisibility();
         RefreshGrid();
-        if (openMinimized)
-            WindowState = FormWindowState.Minimized;
-        if (openMinimized && minimizeToTray)
-            BeginInvoke(new Action(HideToTray));
-        Shown += (_, _) => BeginInvoke(new Action(() =>
-        {
-            grid.ClearSelection();
-            grid.CurrentCell = null;
-        }));
+        Shown += OnFormShown;
         Resize += (_, _) =>
         {
             if (WindowState == FormWindowState.Minimized && minimizeToTray)
@@ -243,6 +236,24 @@ public class BudgetForm : Form
         UpdateTrayMenu();
     }
 
+
+    private void OnFormShown(object? sender, EventArgs e)
+    {
+        BeginInvoke(new Action(() =>
+        {
+            if (!initialWindowStateApplied && openMinimized)
+            {
+                initialWindowStateApplied = true;
+                WindowState = FormWindowState.Minimized;
+
+                if (minimizeToTray)
+                    HideToTray();
+            }
+
+            grid.ClearSelection();
+            grid.CurrentCell = null;
+        }));
+    }
 
     private void InitializeTrayIcon()
     {
