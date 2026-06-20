@@ -705,7 +705,7 @@ public static class AppIconLoader
     }
 }
 
-public static partial class TitleBarTheme
+public static class TitleBarTheme
 {
     private const int DwmWindowAttributeUseImmersiveDarkMode = 20;
     private const int DwmWindowAttributeUseImmersiveDarkModeBefore20H1 = 19;
@@ -723,8 +723,8 @@ public static partial class TitleBarTheme
         DwmSetWindowAttribute(handle, attribute, ref enabled, Marshal.SizeOf<int>());
     }
 
-    [LibraryImport("dwmapi.dll")]
-    private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int attributeValue, int attributeSize);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int attributeValue, int attributeSize);
 }
 
 public class DarkMenuColorTable : ProfessionalColorTable

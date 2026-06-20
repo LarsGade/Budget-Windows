@@ -46,4 +46,4 @@ Eller fra bash/Linux/macOS med .NET SDK installeret:
 ./build_exe.sh
 ```
 
-Begge scripts laver en standalone Windows-EXE som `dist\Budget.exe` og fejler tydeligt, hvis filen ikke bliver oprettet.
+Begge scripts kræver, at `ikon.ico` ligger i rodmappen ved siden af `Budget.csproj`. De laver en standalone Windows-EXE som `dist\Budget.exe`, bruger `ikon.ico` som app-ikon og fejler tydeligt, hvis filen ikke bliver oprettet.
