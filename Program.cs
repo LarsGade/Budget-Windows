@@ -37,6 +37,7 @@ public class BudgetForm : Form
     private bool minimizeToTray = false;
     private bool closeToTray = false;
     private bool openMinimized = false;
+    private bool showOnlyInTray = false;
     private bool isExiting = false;
     private MenuStrip? menu;
     private ToolStripMenuItem? settingsMenuItem;
@@ -46,6 +47,7 @@ public class BudgetForm : Form
     private ToolStripMenuItem? minimizeToTrayMenuItem;
     private ToolStripMenuItem? closeToTrayMenuItem;
     private ToolStripMenuItem? openMinimizedMenuItem;
+    private ToolStripMenuItem? showOnlyInTrayMenuItem;
     private NotifyIcon? trayIcon;
     private Button? addButton;
     private Button? editButton;
@@ -91,6 +93,9 @@ public class BudgetForm : Form
         openMinimizedMenuItem = new ToolStripMenuItem(L("OpenMinimized")) { CheckOnClick = true, Checked = openMinimized };
         openMinimizedMenuItem.CheckedChanged += (_, _) => { openMinimized = openMinimizedMenuItem.Checked; SaveLocalData(); };
         settings.DropDownItems.Add(openMinimizedMenuItem);
+        showOnlyInTrayMenuItem = new ToolStripMenuItem(L("ShowOnlyInTray")) { CheckOnClick = true, Checked = showOnlyInTray };
+        showOnlyInTrayMenuItem.CheckedChanged += (_, _) => { showOnlyInTray = showOnlyInTrayMenuItem.Checked; ApplyTaskbarVisibility(); UpdateTrayIconVisibility(); SaveLocalData(); };
+        settings.DropDownItems.Add(showOnlyInTrayMenuItem);
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
         ConfigureSettingsMenuColors(settings);
@@ -149,6 +154,7 @@ public class BudgetForm : Form
         ApplyLanguage();
         InitializeTrayIcon();
         ApplyTheme();
+        ApplyTaskbarVisibility();
         RefreshGrid();
         if (openMinimized)
             WindowState = FormWindowState.Minimized;
@@ -194,7 +200,7 @@ public class BudgetForm : Form
         ["Settings"] = "Indstillinger", ["OpenWithWindows"] = "Åbn med Windows", ["OpenInTray"] = "Åbn i meddelelsesområde",
         ["MinimizeToTray"] = "Minimer til meddelelsesområde", ["CloseToTray"] = "Luk til meddelelsesområde", ["OpenMinimized"] = "Åbn minimeret",
         ["CloseBudget"] = "Luk Budget", ["AddItem"] = "Tilføj post", ["EditItem"] = "Rediger post", ["DeleteItem"] = "Slet post",
-        ["DevelopedBy"] = "Udviklet af Lars Gade"
+        ["DevelopedBy"] = "Udviklet af Lars Gade", ["ShowOnlyInTray"] = "Vis kun i meddelelsesområde"
     };
 
     public static readonly Dictionary<string, string> ColumnEnglish = new() { ["Post"] = "Item", ["Udbyder"] = "Provider", ["Metode"] = "Method", ["Beløb"] = "Amount", [ExpiryColumn] = "Expires" };
@@ -204,7 +210,7 @@ public class BudgetForm : Form
         ["Settings"] = "Settings", ["OpenWithWindows"] = "Open with Windows", ["OpenInTray"] = "Open in notification area",
         ["MinimizeToTray"] = "Minimize to notification area", ["CloseToTray"] = "Close to notification area", ["OpenMinimized"] = "Open minimized",
         ["CloseBudget"] = "Close Budget", ["AddItem"] = "Add item", ["EditItem"] = "Edit item", ["DeleteItem"] = "Delete item",
-        ["DevelopedBy"] = "Developed by Lars Gade"
+        ["DevelopedBy"] = "Developed by Lars Gade", ["ShowOnlyInTray"] = "Show only in notification area"
     };
 
     private void ApplyLanguage()
@@ -224,10 +230,12 @@ public class BudgetForm : Form
         if (minimizeToTrayMenuItem is not null) minimizeToTrayMenuItem.Text = L("MinimizeToTray");
         if (closeToTrayMenuItem is not null) closeToTrayMenuItem.Text = L("CloseToTray");
         if (openMinimizedMenuItem is not null) openMinimizedMenuItem.Text = L("OpenMinimized");
+        if (showOnlyInTrayMenuItem is not null) showOnlyInTrayMenuItem.Text = L("ShowOnlyInTray");
         if (openInTrayMenuItem is not null) openInTrayMenuItem.Checked = openInTray;
         if (minimizeToTrayMenuItem is not null) minimizeToTrayMenuItem.Checked = minimizeToTray;
         if (closeToTrayMenuItem is not null) closeToTrayMenuItem.Checked = closeToTray;
         if (openMinimizedMenuItem is not null) openMinimizedMenuItem.Checked = openMinimized;
+        if (showOnlyInTrayMenuItem is not null) showOnlyInTrayMenuItem.Checked = showOnlyInTray;
         if (addButton is not null) addButton.Text = L("AddItem");
         if (editButton is not null) editButton.Text = L("EditItem");
         if (deleteButton is not null) deleteButton.Text = L("DeleteItem");
@@ -242,7 +250,7 @@ public class BudgetForm : Form
         {
             Text = "Budget",
             Icon = Icon ?? SystemIcons.Application,
-            Visible = openInTray || minimizeToTray || closeToTray
+            Visible = openInTray || minimizeToTray || closeToTray || showOnlyInTray
         };
         trayIcon.DoubleClick += (_, _) => RestoreFromTray();
         UpdateTrayMenu();
@@ -261,10 +269,15 @@ public class BudgetForm : Form
         trayIcon.ContextMenuStrip = menu;
     }
 
+    private void ApplyTaskbarVisibility()
+    {
+        ShowInTaskbar = !showOnlyInTray;
+    }
+
     private void UpdateTrayIconVisibility()
     {
         if (trayIcon is not null)
-            trayIcon.Visible = openInTray || minimizeToTray || closeToTray || !Visible;
+            trayIcon.Visible = openInTray || minimizeToTray || closeToTray || showOnlyInTray || !Visible;
     }
 
     private void HideToTray()
@@ -374,6 +387,7 @@ public class BudgetForm : Form
         if (!int.TryParse(value, out var size)) return;
         tableFontSize = Math.Clamp(size, 8, 22);
         ApplyTheme();
+        ApplyTaskbarVisibility();
         RefreshGrid();
     }
 
@@ -383,6 +397,7 @@ public class BudgetForm : Form
         if (!int.TryParse(value, out var size)) return;
         headingFontSize = Math.Clamp(size, 8, 24);
         ApplyTheme();
+        ApplyTaskbarVisibility();
         RefreshGrid();
     }
 
@@ -646,7 +661,8 @@ public class BudgetForm : Form
         OpenInTray = openInTray,
         MinimizeToTray = minimizeToTray,
         CloseToTray = closeToTray,
-        OpenMinimized = openMinimized
+        OpenMinimized = openMinimized,
+        ShowOnlyInTray = showOnlyInTray
     };
 
     private void SaveLocalData()
@@ -691,6 +707,7 @@ public class BudgetForm : Form
         minimizeToTray = settings.MinimizeToTray;
         closeToTray = settings.CloseToTray;
         openMinimized = settings.OpenMinimized;
+        showOnlyInTray = settings.ShowOnlyInTray;
 
         EnsureDefaultColumns();
 
@@ -878,6 +895,7 @@ public class Settings {
     [JsonPropertyName("minimize_to_tray")] public bool MinimizeToTray { get; set; }
     [JsonPropertyName("close_to_tray")] public bool CloseToTray { get; set; }
     [JsonPropertyName("open_minimized")] public bool OpenMinimized { get; set; }
+    [JsonPropertyName("show_only_in_tray")] public bool ShowOnlyInTray { get; set; }
 }
 
 public class DatePickerForm : Form
