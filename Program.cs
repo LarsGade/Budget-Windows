@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -31,6 +32,27 @@ public class BudgetForm : Form
     private int tableFontSize = 9;
     private int headingFontSize = 10;
     private string appFontFamily = "Segoe UI";
+    private string language = "da";
+    private bool openInTray = false;
+    private bool minimizeToTray = false;
+    private bool closeToTray = false;
+    private bool openMinimized = false;
+    private bool showOnlyInTray = false;
+    private bool isExiting = false;
+    private MenuStrip? menu;
+    private ToolStripMenuItem? settingsMenuItem;
+    private ToolStripMenuItem? languageMenuItem;
+    private ToolStripMenuItem? openWithWindowsMenuItem;
+    private ToolStripMenuItem? openInTrayMenuItem;
+    private ToolStripMenuItem? minimizeToTrayMenuItem;
+    private ToolStripMenuItem? closeToTrayMenuItem;
+    private ToolStripMenuItem? openMinimizedMenuItem;
+    private ToolStripMenuItem? showOnlyInTrayMenuItem;
+    private NotifyIcon? trayIcon;
+    private Button? addButton;
+    private Button? editButton;
+    private Button? deleteButton;
+    private Label? creditLabel;
 
     private string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
 
@@ -43,8 +65,9 @@ public class BudgetForm : Form
         Size = new Size(980, 620);
         StartPosition = FormStartPosition.CenterScreen;
 
-        var menu = new MenuStrip();
-        var settings = new ToolStripMenuItem("Indstillinger");
+        menu = new MenuStrip();
+        var settings = new ToolStripMenuItem("☰") { ToolTipText = "Indstillinger", AccessibleName = "Indstillinger" };
+        settingsMenuItem = settings;
         settings.DropDownItems.Add("Importer budget...", null, (_, _) => ImportBudget());
         settings.DropDownItems.Add("Eksporter budget...", null, (_, _) => ExportBudget());
         settings.DropDownItems.Add(new ToolStripSeparator());
@@ -53,6 +76,26 @@ public class BudgetForm : Form
         settings.DropDownItems.Add("Skrifttype i app...", null, (_, _) => ChangeAppFont());
         settings.DropDownItems.Add("Tekststørrelse i skema...", null, (_, _) => ChangeTableFontSize());
         settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter...", null, (_, _) => ChangeHeadingFontSize());
+        settings.DropDownItems.Add(new ToolStripSeparator());
+        settings.DropDownItems.Add(BuildLanguageMenu());
+        openWithWindowsMenuItem = new ToolStripMenuItem(L("OpenWithWindows")) { CheckOnClick = true, Checked = IsStartupEnabled() };
+        openWithWindowsMenuItem.CheckedChanged += (_, _) => SetStartupEnabled(openWithWindowsMenuItem.Checked);
+        settings.DropDownItems.Add(openWithWindowsMenuItem);
+        openInTrayMenuItem = new ToolStripMenuItem(L("OpenInTray")) { CheckOnClick = true, Checked = openInTray };
+        openInTrayMenuItem.CheckedChanged += (_, _) => { openInTray = openInTrayMenuItem.Checked; UpdateTrayIconVisibility(); SaveLocalData(); };
+        settings.DropDownItems.Add(openInTrayMenuItem);
+        minimizeToTrayMenuItem = new ToolStripMenuItem(L("MinimizeToTray")) { CheckOnClick = true, Checked = minimizeToTray };
+        minimizeToTrayMenuItem.CheckedChanged += (_, _) => { minimizeToTray = minimizeToTrayMenuItem.Checked; SaveLocalData(); };
+        settings.DropDownItems.Add(minimizeToTrayMenuItem);
+        closeToTrayMenuItem = new ToolStripMenuItem(L("CloseToTray")) { CheckOnClick = true, Checked = closeToTray };
+        closeToTrayMenuItem.CheckedChanged += (_, _) => { closeToTray = closeToTrayMenuItem.Checked; SaveLocalData(); };
+        settings.DropDownItems.Add(closeToTrayMenuItem);
+        openMinimizedMenuItem = new ToolStripMenuItem(L("OpenMinimized")) { CheckOnClick = true, Checked = openMinimized };
+        openMinimizedMenuItem.CheckedChanged += (_, _) => { openMinimized = openMinimizedMenuItem.Checked; SaveLocalData(); };
+        settings.DropDownItems.Add(openMinimizedMenuItem);
+        showOnlyInTrayMenuItem = new ToolStripMenuItem(L("ShowOnlyInTray")) { CheckOnClick = true, Checked = showOnlyInTray };
+        showOnlyInTrayMenuItem.CheckedChanged += (_, _) => { showOnlyInTray = showOnlyInTrayMenuItem.Checked; ApplyTaskbarVisibility(); UpdateTrayIconVisibility(); SaveLocalData(); };
+        settings.DropDownItems.Add(showOnlyInTrayMenuItem);
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
         ConfigureSettingsMenuColors(settings);
@@ -71,6 +114,7 @@ public class BudgetForm : Form
         var addBtn = new Button { Text = "Tilføj post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
         var editBtn = new Button { Text = "Rediger post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
         var delBtn = new Button { Text = "Slet post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
+        addButton = addBtn; editButton = editBtn; deleteButton = delBtn;
         addBtn.Click += (_, _) => AddItem();
         editBtn.Click += (_, _) => EditItem();
         delBtn.Click += (_, _) => DeleteItem();
@@ -89,13 +133,13 @@ public class BudgetForm : Form
         };
 
         var bottom = new Panel { Dock = DockStyle.Fill, Height = 40 };
-        var creditLabel = new Label { Text = "Udviklet af Lars Gade", AutoSize = true, ForeColor = Color.FromArgb(168, 168, 168), Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Font = new Font(appFontFamily, 8f) };
+        creditLabel = new Label { Text = "Udviklet af Lars Gade", AutoSize = true, ForeColor = Color.FromArgb(168, 168, 168), Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Font = new Font(appFontFamily, 8f) };
         totalLabel.Dock = DockStyle.Right;
         bottom.Controls.Add(creditLabel);
         bottom.Controls.Add(totalLabel);
         bottom.Resize += (_, _) =>
         {
-            creditLabel.Location = new Point(2, Math.Max(0, bottom.ClientSize.Height - creditLabel.Height));
+            creditLabel!.Location = new Point(2, Math.Max(0, bottom.ClientSize.Height - creditLabel.Height));
         };
 
         root.Controls.Add(top, 0, 0);
@@ -107,29 +151,211 @@ public class BudgetForm : Form
         RegisterDeselectHandlers(this);
 
         LoadLocalData();
+        ApplyLanguage();
+        InitializeTrayIcon();
         ApplyTheme();
+        ApplyTaskbarVisibility();
         RefreshGrid();
+        if (openMinimized)
+            WindowState = FormWindowState.Minimized;
+        if (openMinimized && minimizeToTray)
+            BeginInvoke(new Action(HideToTray));
         Shown += (_, _) => BeginInvoke(new Action(() =>
         {
             grid.ClearSelection();
             grid.CurrentCell = null;
         }));
-        FormClosing += (_, _) => SaveLocalData();
+        Resize += (_, _) =>
+        {
+            if (WindowState == FormWindowState.Minimized && minimizeToTray)
+                HideToTray();
+        };
+        FormClosing += OnFormClosing;
+    }
+
+    private ToolStripMenuItem BuildLanguageMenu()
+    {
+        languageMenuItem = new ToolStripMenuItem("Sprog/Language");
+        var da = new ToolStripMenuItem("Dansk") { CheckOnClick = true, Checked = language == "da" };
+        var en = new ToolStripMenuItem("English") { CheckOnClick = true, Checked = language == "en" };
+        da.Click += (_, _) => SetLanguage("da");
+        en.Click += (_, _) => SetLanguage("en");
+        languageMenuItem.DropDownItems.AddRange([da, en]);
+        return languageMenuItem;
+    }
+
+    private void SetLanguage(string value)
+    {
+        language = value == "en" ? "en" : "da";
+        ApplyLanguage();
+        RefreshGrid();
+        SaveLocalData();
+    }
+
+    private string L(string key) => language == "en" ? English.GetValueOrDefault(key, Danish.GetValueOrDefault(key, key)) : Danish.GetValueOrDefault(key, key);
+    private string ColumnTitle(string column) => language == "en" ? ColumnEnglish.GetValueOrDefault(column, column) : column;
+
+    private static readonly Dictionary<string, string> Danish = new()
+    {
+        ["Settings"] = "Indstillinger", ["OpenWithWindows"] = "Åbn med Windows", ["OpenInTray"] = "Åbn i meddelelsesområde",
+        ["MinimizeToTray"] = "Minimer til meddelelsesområde", ["CloseToTray"] = "Luk til meddelelsesområde", ["OpenMinimized"] = "Åbn minimeret",
+        ["CloseBudget"] = "Luk Budget", ["AddItem"] = "Tilføj post", ["EditItem"] = "Rediger post", ["DeleteItem"] = "Slet post",
+        ["DevelopedBy"] = "Udviklet af Lars Gade", ["ShowOnlyInTray"] = "Vis kun i meddelelsesområde"
+    };
+
+    public static readonly Dictionary<string, string> ColumnEnglish = new() { ["Post"] = "Item", ["Udbyder"] = "Provider", ["Metode"] = "Method", ["Beløb"] = "Amount", [ExpiryColumn] = "Expires" };
+
+    private static readonly Dictionary<string, string> English = new()
+    {
+        ["Settings"] = "Settings", ["OpenWithWindows"] = "Open with Windows", ["OpenInTray"] = "Open in notification area",
+        ["MinimizeToTray"] = "Minimize to notification area", ["CloseToTray"] = "Close to notification area", ["OpenMinimized"] = "Open minimized",
+        ["CloseBudget"] = "Close Budget", ["AddItem"] = "Add item", ["EditItem"] = "Edit item", ["DeleteItem"] = "Delete item",
+        ["DevelopedBy"] = "Developed by Lars Gade", ["ShowOnlyInTray"] = "Show only in notification area"
+    };
+
+    private void ApplyLanguage()
+    {
+        if (settingsMenuItem is not null) { settingsMenuItem.Text = "☰"; settingsMenuItem.ToolTipText = L("Settings"); settingsMenuItem.AccessibleName = L("Settings"); }
+        if (languageMenuItem is not null)
+        {
+            languageMenuItem.Text = "Sprog/Language";
+            if (languageMenuItem.DropDownItems.Count >= 2)
+            {
+                ((ToolStripMenuItem)languageMenuItem.DropDownItems[0]).Checked = language == "da";
+                ((ToolStripMenuItem)languageMenuItem.DropDownItems[1]).Checked = language == "en";
+            }
+        }
+        if (openWithWindowsMenuItem is not null) openWithWindowsMenuItem.Text = L("OpenWithWindows");
+        if (openInTrayMenuItem is not null) openInTrayMenuItem.Text = L("OpenInTray");
+        if (minimizeToTrayMenuItem is not null) minimizeToTrayMenuItem.Text = L("MinimizeToTray");
+        if (closeToTrayMenuItem is not null) closeToTrayMenuItem.Text = L("CloseToTray");
+        if (openMinimizedMenuItem is not null) openMinimizedMenuItem.Text = L("OpenMinimized");
+        if (showOnlyInTrayMenuItem is not null) showOnlyInTrayMenuItem.Text = L("ShowOnlyInTray");
+        if (openInTrayMenuItem is not null) openInTrayMenuItem.Checked = openInTray;
+        if (minimizeToTrayMenuItem is not null) minimizeToTrayMenuItem.Checked = minimizeToTray;
+        if (closeToTrayMenuItem is not null) closeToTrayMenuItem.Checked = closeToTray;
+        if (openMinimizedMenuItem is not null) openMinimizedMenuItem.Checked = openMinimized;
+        if (showOnlyInTrayMenuItem is not null) showOnlyInTrayMenuItem.Checked = showOnlyInTray;
+        if (addButton is not null) addButton.Text = L("AddItem");
+        if (editButton is not null) editButton.Text = L("EditItem");
+        if (deleteButton is not null) deleteButton.Text = L("DeleteItem");
+        if (creditLabel is not null) creditLabel.Text = L("DevelopedBy");
+        UpdateTrayMenu();
+    }
+
+
+    private void InitializeTrayIcon()
+    {
+        trayIcon = new NotifyIcon
+        {
+            Text = "Budget",
+            Icon = Icon ?? SystemIcons.Application,
+            Visible = openInTray || minimizeToTray || closeToTray || showOnlyInTray
+        };
+        trayIcon.DoubleClick += (_, _) => RestoreFromTray();
+        UpdateTrayMenu();
+    }
+
+    private void UpdateTrayMenu()
+    {
+        if (trayIcon is null) return;
+        var menu = new ContextMenuStrip();
+        var closeBudgetItem = menu.Items.Add(L("CloseBudget"), null, (_, _) =>
+        {
+            isExiting = true;
+            trayIcon.Visible = false;
+            Close();
+        });
+        ApplyTrayMenuDarkMode(menu, closeBudgetItem);
+        trayIcon.ContextMenuStrip?.Dispose();
+        trayIcon.ContextMenuStrip = menu;
+    }
+
+    private static void ApplyTrayMenuDarkMode(ContextMenuStrip menu, ToolStripItem closeBudgetItem)
+    {
+        menu.BackColor = Color.FromArgb(42, 42, 42);
+        menu.ForeColor = Color.FromArgb(242, 242, 242);
+        menu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColorTable());
+        closeBudgetItem.BackColor = menu.BackColor;
+        closeBudgetItem.ForeColor = menu.ForeColor;
+    }
+
+    private void ApplyTaskbarVisibility()
+    {
+        ShowInTaskbar = !showOnlyInTray;
+    }
+
+    private void UpdateTrayIconVisibility()
+    {
+        if (trayIcon is not null)
+            trayIcon.Visible = openInTray || minimizeToTray || closeToTray || showOnlyInTray || !Visible;
+    }
+
+    private void HideToTray()
+    {
+        if (trayIcon is not null)
+            trayIcon.Visible = true;
+        Hide();
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+        UpdateTrayIconVisibility();
+    }
+
+    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (closeToTray && !isExiting && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            HideToTray();
+            SaveLocalData();
+            return;
+        }
+
+        SaveLocalData();
+        trayIcon?.Dispose();
+    }
+
+    private static bool IsStartupEnabled()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", false);
+        return string.Equals(key?.GetValue("Budget") as string, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void SetStartupEnabled(bool enabled)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
+        if (key is null) return;
+        if (enabled)
+            key.SetValue("Budget", Application.ExecutablePath);
+        else
+            key.DeleteValue("Budget", false);
     }
 
     private static void ConfigureSettingsMenuColors(ToolStripMenuItem settings)
     {
-        settings.ForeColor = Color.White;
-        settings.MouseEnter += (_, _) => settings.ForeColor = Color.Black;
-        settings.MouseLeave += (_, _) => settings.ForeColor = Color.White;
-        settings.DropDownOpened += (_, _) => settings.ForeColor = Color.Black;
-        settings.DropDownClosed += (_, _) => settings.ForeColor = Color.White;
+        ApplySettingsItemColors(settings);
+        settings.DropDown.BackColor = Color.FromArgb(42, 42, 42);
+        settings.DropDown.ForeColor = Color.White;
+    }
 
-        foreach (var item in settings.DropDownItems.OfType<ToolStripMenuItem>())
+    private static void ApplySettingsItemColors(ToolStripItem item)
+    {
+        item.ForeColor = Color.White;
+        item.BackColor = Color.FromArgb(42, 42, 42);
+
+        if (item is ToolStripMenuItem menuItem)
         {
-            item.ForeColor = Color.White;
-            item.MouseEnter += (_, _) => item.ForeColor = Color.Black;
-            item.MouseLeave += (_, _) => item.ForeColor = Color.White;
+            menuItem.DropDown.BackColor = Color.FromArgb(42, 42, 42);
+            menuItem.DropDown.ForeColor = Color.White;
+            foreach (ToolStripItem child in menuItem.DropDownItems)
+                ApplySettingsItemColors(child);
         }
     }
 
@@ -177,6 +403,7 @@ public class BudgetForm : Form
         if (!int.TryParse(value, out var size)) return;
         tableFontSize = Math.Clamp(size, 8, 22);
         ApplyTheme();
+        ApplyTaskbarVisibility();
         RefreshGrid();
     }
 
@@ -186,6 +413,7 @@ public class BudgetForm : Form
         if (!int.TryParse(value, out var size)) return;
         headingFontSize = Math.Clamp(size, 8, 24);
         ApplyTheme();
+        ApplyTaskbarVisibility();
         RefreshGrid();
     }
 
@@ -211,7 +439,7 @@ public class BudgetForm : Form
         grid.Columns.Clear();
         foreach (var col in columns)
         {
-            var c = new DataGridViewTextBoxColumn { Name = col, HeaderText = col };
+            var c = new DataGridViewTextBoxColumn { Name = col, HeaderText = ColumnTitle(col) };
             if (col == "Beløb") c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             if (col == ExpiryColumn) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             c.FillWeight = col switch { "Beløb" => 16, ExpiryColumn => 20, "Post" or "Udbyder" => 28, _ => 22 };
@@ -261,7 +489,6 @@ public class BudgetForm : Form
         }
         totalLabel.Text = FormatDkk(total.ToString());
         RefreshReminders();
-        AutoResizeWindowToFitGrid();
         SaveLocalData();
         grid.ClearSelection();
         grid.CurrentCell = null;
@@ -323,7 +550,7 @@ public class BudgetForm : Form
 
     private void OpenItemDialog(Dictionary<string, string>? initial, Action<Dictionary<string, string>> onSave)
     {
-        using var dlg = new ItemForm(columns, initial, MethodOptions, appFontFamily);
+        using var dlg = new ItemForm(columns, initial, MethodOptions, appFontFamily, language);
         if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null) onSave(dlg.Result);
     }
 
@@ -406,7 +633,7 @@ public class BudgetForm : Form
             lines.AddRange(items.Select(it => string.Join(",", columns.Select(c => EscapeCsv(it.GetValueOrDefault(c, ""))))));
             File.WriteAllLines(sfd.FileName, lines);
         }
-        else File.WriteAllText(sfd.FileName, JsonSerializer.Serialize(new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc, TableFontSize = tableFontSize, HeadingFontSize = headingFontSize, AppFontFamily = appFontFamily } }, new JsonSerializerOptions { WriteIndented = true }));
+        else File.WriteAllText(sfd.FileName, JsonSerializer.Serialize(new Store { Columns = columns, Items = items, Settings = BuildSettings() }, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private bool LoadFromDialog()
@@ -437,10 +664,26 @@ public class BudgetForm : Form
         return true;
     }
 
+    private Settings BuildSettings() => new()
+    {
+        DarkMode = darkMode,
+        SortColumn = sortColumn,
+        SortReverse = sortDesc,
+        TableFontSize = tableFontSize,
+        HeadingFontSize = headingFontSize,
+        AppFontFamily = appFontFamily,
+        Language = language,
+        OpenInTray = openInTray,
+        MinimizeToTray = minimizeToTray,
+        CloseToTray = closeToTray,
+        OpenMinimized = openMinimized,
+        ShowOnlyInTray = showOnlyInTray
+    };
+
     private void SaveLocalData()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
-        var store = new Store { Columns = columns, Items = items, Settings = new Settings { DarkMode = darkMode, SortColumn = sortColumn, SortReverse = sortDesc, TableFontSize = tableFontSize, HeadingFontSize = headingFontSize, AppFontFamily = appFontFamily } };
+        var store = new Store { Columns = columns, Items = items, Settings = BuildSettings() };
         File.WriteAllText(DataFile, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
     }
     private void LoadLocalData()
@@ -474,6 +717,12 @@ public class BudgetForm : Form
         tableFontSize = Math.Clamp(settings.TableFontSize <= 0 ? 9 : settings.TableFontSize, 8, 22);
         headingFontSize = Math.Clamp(settings.HeadingFontSize <= 0 ? 10 : settings.HeadingFontSize, 8, 24);
         appFontFamily = ResolveFontFamily(settings.AppFontFamily, appFontFamily);
+        language = settings.Language == "en" ? "en" : "da";
+        openInTray = settings.OpenInTray;
+        minimizeToTray = settings.MinimizeToTray;
+        closeToTray = settings.CloseToTray;
+        openMinimized = settings.OpenMinimized;
+        showOnlyInTray = settings.ShowOnlyInTray;
 
         EnsureDefaultColumns();
 
@@ -553,24 +802,24 @@ public class ItemForm : Form
     private readonly ComboBox methodCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox otherMethod = new();
 
-    public ItemForm(List<string> columns, Dictionary<string, string>? initial, string[] methods, string appFontFamily)
+    public ItemForm(List<string> columns, Dictionary<string, string>? initial, string[] methods, string appFontFamily, string language = "da")
     {
-        Text = "Tilføj/rediger post"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterParent; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Text = language == "en" ? "Add/edit item" : "Tilføj/rediger post"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterParent; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
         int row = 0;
         foreach (var col in columns)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.Controls.Add(new Label { Text = col + ":", AutoSize = true }, 0, row);
+            layout.Controls.Add(new Label { Text = (language == "en" ? BudgetForm.ColumnEnglish.GetValueOrDefault(col, col) : col) + ":", AutoSize = true }, 0, row);
             if (col == "Metode")
             {
                 var p = new FlowLayoutPanel { AutoSize = true };
-                methodCombo.Items.AddRange(methods.Concat(["Andet"]).ToArray());
+                methodCombo.Items.AddRange(methods.Concat([language == "en" ? "Other" : "Andet"]).ToArray());
                 var val = initial?.GetValueOrDefault(col, methods[0]) ?? methods[0];
-                methodCombo.SelectedItem = methods.Contains(val) ? val : "Andet";
+                methodCombo.SelectedItem = methods.Contains(val) ? val : (language == "en" ? "Other" : "Andet");
                 otherMethod.Text = methods.Contains(val) ? "" : val;
-                methodCombo.SelectedIndexChanged += (_, _) => otherMethod.Enabled = (string?)methodCombo.SelectedItem == "Andet";
-                otherMethod.Enabled = (string?)methodCombo.SelectedItem == "Andet";
+                methodCombo.SelectedIndexChanged += (_, _) => otherMethod.Enabled = IsOtherSelected(language);
+                otherMethod.Enabled = IsOtherSelected(language);
                 p.Controls.Add(methodCombo); p.Controls.Add(otherMethod); layout.Controls.Add(p, 1, row); controls[col] = methodCombo;
             }
             else
@@ -579,7 +828,7 @@ public class ItemForm : Form
                 {
                     var p = new FlowLayoutPanel { AutoSize = true };
                     var tb = new TextBox { Width = 160, Text = initial?.GetValueOrDefault(col, "") ?? "" };
-                    var pick = new Button { Text = "Vælg dato", AutoSize = true };
+                    var pick = new Button { Text = language == "en" ? "Choose date" : "Vælg dato", AutoSize = true };
                     pick.Click += (_, _) =>
                     {
                         using var dateForm = new DatePickerForm(tb.Text, appFontFamily);
@@ -600,16 +849,18 @@ public class ItemForm : Form
             row++;
         }
         var btns = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
-        var cancel = new Button { Text = "Annuller", DialogResult = DialogResult.Cancel };
-        var save = new Button { Text = "Gem" };
-        save.Click += (_, _) => OnSave(columns);
+        var cancel = new Button { Text = language == "en" ? "Cancel" : "Annuller", DialogResult = DialogResult.Cancel };
+        var save = new Button { Text = language == "en" ? "Save" : "Gem" };
+        save.Click += (_, _) => OnSave(columns, language);
         btns.Controls.Add(cancel); btns.Controls.Add(save);
         layout.Controls.Add(btns, 0, row); layout.SetColumnSpan(btns, 2);
         Controls.Add(layout);
         AcceptButton = save; CancelButton = cancel;
     }
 
-    private void OnSave(List<string> columns)
+    private bool IsOtherSelected(string language) => string.Equals((string?)methodCombo.SelectedItem, language == "en" ? "Other" : "Andet", StringComparison.Ordinal);
+
+    private void OnSave(List<string> columns, string language)
     {
         var d = new Dictionary<string, string>();
         foreach (var col in columns) d[col] = controls[col] is TextBox tb ? tb.Text.Trim() : (string?)methodCombo.SelectedItem ?? "";
@@ -617,7 +868,7 @@ public class ItemForm : Form
         if (string.IsNullOrWhiteSpace(d.GetValueOrDefault("Udbyder"))) { MessageBox.Show("'Udbyder' må ikke være tom.", "Fejl"); return; }
         if (!int.TryParse(d.GetValueOrDefault("Beløb", "").Replace(".", "").Replace(" ", ""), out var amt)) { MessageBox.Show("'Beløb' skal være et helt tal i kroner uden decimaler.", "Fejl"); return; }
         d["Beløb"] = amt.ToString();
-        if (d["Metode"] == "Andet") { if (string.IsNullOrWhiteSpace(otherMethod.Text)) { MessageBox.Show("Skriv en metode, når du vælger 'Andet'.", "Fejl"); return; } d["Metode"] = otherMethod.Text.Trim(); }
+        if (IsOtherSelected(language)) { if (string.IsNullOrWhiteSpace(otherMethod.Text)) { MessageBox.Show("Skriv en metode, når du vælger 'Andet'.", "Fejl"); return; } d["Metode"] = otherMethod.Text.Trim(); }
         if (d.TryGetValue("Udløber", out var exp) && !string.IsNullOrWhiteSpace(exp))
         {
             if (!ExpiryDateUtils.TryParse(exp, out var parsedExpiry)) { MessageBox.Show("Udløber skal være en gyldig dato.", "Fejl"); return; }
@@ -654,6 +905,12 @@ public class Settings {
     [JsonPropertyName("table_font_size")] public int TableFontSize { get; set; } = 9;
     [JsonPropertyName("heading_font_size")] public int HeadingFontSize { get; set; } = 10;
     [JsonPropertyName("app_font_family")] public string AppFontFamily { get; set; } = "Segoe UI";
+    [JsonPropertyName("language")] public string Language { get; set; } = "da";
+    [JsonPropertyName("open_in_tray")] public bool OpenInTray { get; set; }
+    [JsonPropertyName("minimize_to_tray")] public bool MinimizeToTray { get; set; }
+    [JsonPropertyName("close_to_tray")] public bool CloseToTray { get; set; }
+    [JsonPropertyName("open_minimized")] public bool OpenMinimized { get; set; }
+    [JsonPropertyName("show_only_in_tray")] public bool ShowOnlyInTray { get; set; }
 }
 
 public class DatePickerForm : Form
@@ -729,8 +986,8 @@ public static class TitleBarTheme
 
 public class DarkMenuColorTable : ProfessionalColorTable
 {
-    public override Color MenuItemSelected => Color.FromArgb(220, 220, 220);
-    public override Color MenuItemBorder => Color.FromArgb(180, 180, 180);
+    public override Color MenuItemSelected => Color.FromArgb(64, 64, 64);
+    public override Color MenuItemBorder => Color.FromArgb(96, 96, 96);
     public override Color MenuBorder => Color.FromArgb(90, 90, 90);
     public override Color ToolStripDropDownBackground => Color.FromArgb(42, 42, 42);
     public override Color ImageMarginGradientBegin => Color.FromArgb(42, 42, 42);
