@@ -260,13 +260,24 @@ public class BudgetForm : Form
     {
         if (trayIcon is null) return;
         var menu = new ContextMenuStrip();
-        menu.Items.Add(L("CloseBudget"), null, (_, _) =>
+        var closeBudgetItem = menu.Items.Add(L("CloseBudget"), null, (_, _) =>
         {
             isExiting = true;
             trayIcon.Visible = false;
             Close();
         });
+        ApplyTrayMenuDarkMode(menu, closeBudgetItem);
+        trayIcon.ContextMenuStrip?.Dispose();
         trayIcon.ContextMenuStrip = menu;
+    }
+
+    private static void ApplyTrayMenuDarkMode(ContextMenuStrip menu, ToolStripItem closeBudgetItem)
+    {
+        menu.BackColor = Color.FromArgb(42, 42, 42);
+        menu.ForeColor = Color.FromArgb(242, 242, 242);
+        menu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColorTable());
+        closeBudgetItem.BackColor = menu.BackColor;
+        closeBudgetItem.ForeColor = menu.ForeColor;
     }
 
     private void ApplyTaskbarVisibility()
