@@ -214,8 +214,12 @@ public class BudgetForm : Form
             languageMenuItem.Text = "Sprog/Language";
             if (languageMenuItem.DropDownItems.Count >= 2)
             {
-                ((ToolStripMenuItem)languageMenuItem.DropDownItems[0]).Checked = language == "da";
-                ((ToolStripMenuItem)languageMenuItem.DropDownItems[1]).Checked = language == "en";
+                var danishItem = (ToolStripMenuItem)languageMenuItem.DropDownItems[0];
+                var englishItem = (ToolStripMenuItem)languageMenuItem.DropDownItems[1];
+                danishItem.Text = "Dansk";
+                englishItem.Text = "English";
+                danishItem.Checked = language == "da";
+                englishItem.Checked = language == "en";
             }
         }
         if (openWithWindowsMenuItem is not null) openWithWindowsMenuItem.Text = L("OpenWithWindows");
