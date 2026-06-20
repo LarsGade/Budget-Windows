@@ -43,10 +43,9 @@ public class BudgetForm : Form
     private MenuStrip? menu;
     private ToolStripMenuItem? settingsMenuItem;
     private ToolStripMenuItem? languageMenuItem;
+    private ToolStripMenuItem? windowsViewMenuItem;
     private ToolStripMenuItem? openWithWindowsMenuItem;
-    private ToolStripMenuItem? openInTrayMenuItem;
-    private ToolStripMenuItem? minimizeToTrayMenuItem;
-    private ToolStripMenuItem? closeToTrayMenuItem;
+    private ToolStripMenuItem? minimizeCloseToTrayMenuItem;
     private ToolStripMenuItem? openMinimizedMenuItem;
     private ToolStripMenuItem? showOnlyInTrayMenuItem;
     private NotifyIcon? trayIcon;
@@ -79,24 +78,7 @@ public class BudgetForm : Form
         settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter...", null, (_, _) => ChangeHeadingFontSize());
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add(BuildLanguageMenu());
-        openWithWindowsMenuItem = new ToolStripMenuItem(L("OpenWithWindows")) { CheckOnClick = true, Checked = IsStartupEnabled() };
-        openWithWindowsMenuItem.CheckedChanged += (_, _) => SetStartupEnabled(openWithWindowsMenuItem.Checked);
-        settings.DropDownItems.Add(openWithWindowsMenuItem);
-        openInTrayMenuItem = new ToolStripMenuItem(L("OpenInTray")) { CheckOnClick = true, Checked = openInTray };
-        openInTrayMenuItem.CheckedChanged += (_, _) => { openInTray = openInTrayMenuItem.Checked; UpdateTrayIconVisibility(); SaveLocalData(); };
-        settings.DropDownItems.Add(openInTrayMenuItem);
-        minimizeToTrayMenuItem = new ToolStripMenuItem(L("MinimizeToTray")) { CheckOnClick = true, Checked = minimizeToTray };
-        minimizeToTrayMenuItem.CheckedChanged += (_, _) => { minimizeToTray = minimizeToTrayMenuItem.Checked; SaveLocalData(); };
-        settings.DropDownItems.Add(minimizeToTrayMenuItem);
-        closeToTrayMenuItem = new ToolStripMenuItem(L("CloseToTray")) { CheckOnClick = true, Checked = closeToTray };
-        closeToTrayMenuItem.CheckedChanged += (_, _) => { closeToTray = closeToTrayMenuItem.Checked; SaveLocalData(); };
-        settings.DropDownItems.Add(closeToTrayMenuItem);
-        openMinimizedMenuItem = new ToolStripMenuItem(L("OpenMinimized")) { CheckOnClick = true, Checked = openMinimized };
-        openMinimizedMenuItem.CheckedChanged += (_, _) => { openMinimized = openMinimizedMenuItem.Checked; SaveLocalData(); };
-        settings.DropDownItems.Add(openMinimizedMenuItem);
-        showOnlyInTrayMenuItem = new ToolStripMenuItem(L("ShowOnlyInTray")) { CheckOnClick = true, Checked = showOnlyInTray };
-        showOnlyInTrayMenuItem.CheckedChanged += (_, _) => { showOnlyInTray = showOnlyInTrayMenuItem.Checked; ApplyTaskbarVisibility(); UpdateTrayIconVisibility(); SaveLocalData(); };
-        settings.DropDownItems.Add(showOnlyInTrayMenuItem);
+        settings.DropDownItems.Add(BuildWindowsViewMenu());
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
         ConfigureSettingsMenuColors(settings);
@@ -177,6 +159,33 @@ public class BudgetForm : Form
         return languageMenuItem;
     }
 
+
+    private ToolStripMenuItem BuildWindowsViewMenu()
+    {
+        windowsViewMenuItem = new ToolStripMenuItem(L("WindowsView"));
+
+        openWithWindowsMenuItem = new ToolStripMenuItem(L("OpenWithWindows")) { CheckOnClick = true, Checked = IsStartupEnabled() };
+        openWithWindowsMenuItem.CheckedChanged += (_, _) => SetStartupEnabled(openWithWindowsMenuItem.Checked);
+
+        minimizeCloseToTrayMenuItem = new ToolStripMenuItem(L("MinimizeCloseToTray")) { CheckOnClick = true, Checked = minimizeToTray && closeToTray };
+        minimizeCloseToTrayMenuItem.CheckedChanged += (_, _) =>
+        {
+            minimizeToTray = minimizeCloseToTrayMenuItem.Checked;
+            closeToTray = minimizeCloseToTrayMenuItem.Checked;
+            UpdateTrayIconVisibility();
+            SaveLocalData();
+        };
+
+        openMinimizedMenuItem = new ToolStripMenuItem(L("OpenMinimized")) { CheckOnClick = true, Checked = openMinimized };
+        openMinimizedMenuItem.CheckedChanged += (_, _) => { openMinimized = openMinimizedMenuItem.Checked; SaveLocalData(); };
+
+        showOnlyInTrayMenuItem = new ToolStripMenuItem(L("ShowOnlyInTray")) { CheckOnClick = true, Checked = showOnlyInTray };
+        showOnlyInTrayMenuItem.CheckedChanged += (_, _) => { showOnlyInTray = showOnlyInTrayMenuItem.Checked; ApplyTaskbarVisibility(); UpdateTrayIconVisibility(); SaveLocalData(); };
+
+        windowsViewMenuItem.DropDownItems.AddRange([openWithWindowsMenuItem, minimizeCloseToTrayMenuItem, openMinimizedMenuItem, showOnlyInTrayMenuItem]);
+        return windowsViewMenuItem;
+    }
+
     private void SetLanguage(string value)
     {
         language = value == "en" ? "en" : "da";
@@ -190,20 +199,24 @@ public class BudgetForm : Form
 
     private static readonly Dictionary<string, string> Danish = new()
     {
-        ["Settings"] = "Indstillinger", ["OpenWithWindows"] = "Åbn med Windows", ["OpenInTray"] = "Åbn i meddelelsesområde",
-        ["MinimizeToTray"] = "Minimer til meddelelsesområde", ["CloseToTray"] = "Luk til meddelelsesområde", ["OpenMinimized"] = "Åbn minimeret",
-        ["CloseBudget"] = "Luk Budget", ["AddItem"] = "Tilføj post", ["EditItem"] = "Rediger post", ["DeleteItem"] = "Slet post",
-        ["DevelopedBy"] = "Udviklet af Lars Gade", ["ShowOnlyInTray"] = "Vis kun i meddelelsesområde"
+        ["Settings"] = "Indstillinger", ["WindowsView"] = "Windows-visning", ["OpenWithWindows"] = "Åbn med Windows",
+        ["OpenInTray"] = "Åbn i meddelelsesområde", ["MinimizeToTray"] = "Minimer til meddelelsesområde",
+        ["CloseToTray"] = "Luk til meddelelsesområde", ["MinimizeCloseToTray"] = "Minimer/Luk til meddelelsesområde",
+        ["OpenMinimized"] = "Åbn minimeret", ["CloseBudget"] = "Luk Budget", ["AddItem"] = "Tilføj post",
+        ["EditItem"] = "Rediger post", ["DeleteItem"] = "Slet post", ["DevelopedBy"] = "Udviklet af Lars Gade",
+        ["ShowOnlyInTray"] = "Vis kun i meddelelsesområde"
     };
 
     public static readonly Dictionary<string, string> ColumnEnglish = new() { ["Post"] = "Item", ["Udbyder"] = "Provider", ["Metode"] = "Method", ["Beløb"] = "Amount", [ExpiryColumn] = "Expires" };
 
     private static readonly Dictionary<string, string> English = new()
     {
-        ["Settings"] = "Settings", ["OpenWithWindows"] = "Open with Windows", ["OpenInTray"] = "Open in notification area",
-        ["MinimizeToTray"] = "Minimize to notification area", ["CloseToTray"] = "Close to notification area", ["OpenMinimized"] = "Open minimized",
-        ["CloseBudget"] = "Close Budget", ["AddItem"] = "Add item", ["EditItem"] = "Edit item", ["DeleteItem"] = "Delete item",
-        ["DevelopedBy"] = "Developed by Lars Gade", ["ShowOnlyInTray"] = "Show only in notification area"
+        ["Settings"] = "Settings", ["WindowsView"] = "Windows view", ["OpenWithWindows"] = "Open with Windows",
+        ["OpenInTray"] = "Open in notification area", ["MinimizeToTray"] = "Minimize to notification area",
+        ["CloseToTray"] = "Close to notification area", ["MinimizeCloseToTray"] = "Minimize/Close to notification area",
+        ["OpenMinimized"] = "Open minimized", ["CloseBudget"] = "Close Budget", ["AddItem"] = "Add item",
+        ["EditItem"] = "Edit item", ["DeleteItem"] = "Delete item", ["DevelopedBy"] = "Developed by Lars Gade",
+        ["ShowOnlyInTray"] = "Show only in notification area"
     };
 
     private void ApplyLanguage()
@@ -222,15 +235,12 @@ public class BudgetForm : Form
                 englishItem.Checked = language == "en";
             }
         }
+        if (windowsViewMenuItem is not null) windowsViewMenuItem.Text = L("WindowsView");
         if (openWithWindowsMenuItem is not null) openWithWindowsMenuItem.Text = L("OpenWithWindows");
-        if (openInTrayMenuItem is not null) openInTrayMenuItem.Text = L("OpenInTray");
-        if (minimizeToTrayMenuItem is not null) minimizeToTrayMenuItem.Text = L("MinimizeToTray");
-        if (closeToTrayMenuItem is not null) closeToTrayMenuItem.Text = L("CloseToTray");
+        if (minimizeCloseToTrayMenuItem is not null) minimizeCloseToTrayMenuItem.Text = L("MinimizeCloseToTray");
         if (openMinimizedMenuItem is not null) openMinimizedMenuItem.Text = L("OpenMinimized");
         if (showOnlyInTrayMenuItem is not null) showOnlyInTrayMenuItem.Text = L("ShowOnlyInTray");
-        if (openInTrayMenuItem is not null) openInTrayMenuItem.Checked = openInTray;
-        if (minimizeToTrayMenuItem is not null) minimizeToTrayMenuItem.Checked = minimizeToTray;
-        if (closeToTrayMenuItem is not null) closeToTrayMenuItem.Checked = closeToTray;
+        if (minimizeCloseToTrayMenuItem is not null) minimizeCloseToTrayMenuItem.Checked = minimizeToTray && closeToTray;
         if (openMinimizedMenuItem is not null) openMinimizedMenuItem.Checked = openMinimized;
         if (showOnlyInTrayMenuItem is not null) showOnlyInTrayMenuItem.Checked = showOnlyInTray;
         if (addButton is not null) addButton.Text = L("AddItem");
