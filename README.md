@@ -32,12 +32,18 @@ dotnet build -c Release
 ```
 
 
-## Build .exe (Windows)
+## Build .exe
 
-Kør fra projektmappen:
+Kør fra projektmappen på Windows:
 
 ```bat
 build_exe.bat
 ```
 
-Dette laver en standalone `dist\Budget.exe`.
+Eller fra bash/Linux/macOS med .NET SDK installeret:
+
+```bash
+./build_exe.sh
+```
+
+Begge scripts laver en standalone Windows-EXE som `dist\Budget.exe` og fejler tydeligt, hvis filen ikke bliver oprettet.
