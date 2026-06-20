@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -36,7 +37,8 @@ public class BudgetForm : Form
     public BudgetForm()
     {
         Text = "Budget";
-        ShowIcon = false;
+        Icon = AppIconLoader.LoadIcon();
+        ShowIcon = Icon is not null;
         MinimumSize = new Size(860, 520);
         Size = new Size(980, 620);
         StartPosition = FormStartPosition.CenterScreen;
@@ -133,15 +135,17 @@ public class BudgetForm : Form
 
     private void ApplyTheme()
     {
-        var bg = darkMode ? Color.FromArgb(31, 31, 31) : Color.FromArgb(244, 244, 244);
-        var fg = darkMode ? Color.FromArgb(242, 242, 242) : Color.FromArgb(16, 16, 16);
+        darkMode = true;
+        TitleBarTheme.EnableDarkMode(Handle);
+        var bg = Color.FromArgb(31, 31, 31);
+        var fg = Color.FromArgb(242, 242, 242);
         BackColor = bg;
         ForeColor = fg;
         grid.BackgroundColor = bg;
-        grid.DefaultCellStyle.BackColor = darkMode ? Color.FromArgb(39, 39, 39) : Color.White;
+        grid.DefaultCellStyle.BackColor = Color.FromArgb(39, 39, 39);
         grid.DefaultCellStyle.ForeColor = fg;
-        grid.AlternatingRowsDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(53, 53, 53) : Color.FromArgb(236, 236, 236);
-        grid.ColumnHeadersDefaultCellStyle.BackColor = darkMode ? Color.FromArgb(59, 59, 59) : Color.FromArgb(220, 220, 220);
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(53, 53, 53);
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(59, 59, 59);
         grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
         grid.EnableHeadersVisualStyles = false;
         grid.AllowUserToResizeColumns = false;
@@ -155,10 +159,16 @@ public class BudgetForm : Form
         totalLabel.Font = new Font(appFontFamily, 16, FontStyle.Bold);
         if (MainMenuStrip is not null)
         {
-            MainMenuStrip.BackColor = darkMode ? Color.FromArgb(42, 42, 42) : Color.FromArgb(244, 244, 244);
-            MainMenuStrip.ForeColor = darkMode ? Color.FromArgb(242, 242, 242) : Color.FromArgb(16, 16, 16);
-            MainMenuStrip.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColorTable(darkMode));
+            MainMenuStrip.BackColor = Color.FromArgb(42, 42, 42);
+            MainMenuStrip.ForeColor = Color.FromArgb(242, 242, 242);
+            MainMenuStrip.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColorTable());
         }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        TitleBarTheme.EnableDarkMode(Handle);
     }
 
     private void ChangeTableFontSize()
@@ -458,7 +468,7 @@ public class BudgetForm : Form
         items = store.Items?.Where(row => row != null).Select(row => row.ToDictionary(kvp => kvp.Key, kvp => kvp.Value ?? "")).ToList() ?? [];
 
         var settings = store.Settings ?? new Settings();
-        darkMode = settings.DarkMode;
+        darkMode = true;
         sortColumn = string.IsNullOrWhiteSpace(settings.SortColumn) ? "Post" : settings.SortColumn;
         sortDesc = settings.SortReverse;
         tableFontSize = Math.Clamp(settings.TableFontSize <= 0 ? 9 : settings.TableFontSize, 8, 22);
@@ -684,15 +694,46 @@ public static class Prompt
     }
 }
 
+public static class AppIconLoader
+{
+    private const string IconFileName = "ikon.ico";
+
+    public static Icon? LoadIcon()
+    {
+        var iconPath = Path.Combine(AppContext.BaseDirectory, IconFileName);
+        return File.Exists(iconPath) ? new Icon(iconPath) : null;
+    }
+}
+
+public static partial class TitleBarTheme
+{
+    private const int DwmWindowAttributeUseImmersiveDarkMode = 20;
+    private const int DwmWindowAttributeUseImmersiveDarkModeBefore20H1 = 19;
+
+    public static void EnableDarkMode(IntPtr handle)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763) || handle == IntPtr.Zero)
+            return;
+
+        var enabled = 1;
+        var attribute = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18985)
+            ? DwmWindowAttributeUseImmersiveDarkMode
+            : DwmWindowAttributeUseImmersiveDarkModeBefore20H1;
+
+        DwmSetWindowAttribute(handle, attribute, ref enabled, Marshal.SizeOf<int>());
+    }
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int attributeValue, int attributeSize);
+}
+
 public class DarkMenuColorTable : ProfessionalColorTable
 {
-    private readonly bool dark;
-    public DarkMenuColorTable(bool darkMode) => dark = darkMode;
-    public override Color MenuItemSelected => dark ? Color.FromArgb(220, 220, 220) : Color.FromArgb(230, 230, 230);
-    public override Color MenuItemBorder => dark ? Color.FromArgb(180, 180, 180) : Color.FromArgb(205, 205, 205);
-    public override Color MenuBorder => dark ? Color.FromArgb(90, 90, 90) : base.MenuBorder;
-    public override Color ToolStripDropDownBackground => dark ? Color.FromArgb(42, 42, 42) : base.ToolStripDropDownBackground;
-    public override Color ImageMarginGradientBegin => dark ? Color.FromArgb(42, 42, 42) : base.ImageMarginGradientBegin;
-    public override Color ImageMarginGradientMiddle => dark ? Color.FromArgb(42, 42, 42) : base.ImageMarginGradientMiddle;
-    public override Color ImageMarginGradientEnd => dark ? Color.FromArgb(42, 42, 42) : base.ImageMarginGradientEnd;
+    public override Color MenuItemSelected => Color.FromArgb(220, 220, 220);
+    public override Color MenuItemBorder => Color.FromArgb(180, 180, 180);
+    public override Color MenuBorder => Color.FromArgb(90, 90, 90);
+    public override Color ToolStripDropDownBackground => Color.FromArgb(42, 42, 42);
+    public override Color ImageMarginGradientBegin => Color.FromArgb(42, 42, 42);
+    public override Color ImageMarginGradientMiddle => Color.FromArgb(42, 42, 42);
+    public override Color ImageMarginGradientEnd => Color.FromArgb(42, 42, 42);
 }

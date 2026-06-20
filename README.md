@@ -12,11 +12,12 @@ En simpel budget-app i klassisk desktop-stil bygget i **C# (WinForms)**.
 - Beløb vises i danske kroner uden decimaler (fx `1.250 kr`)
 - Stor **I alt**-visning nederst
 - Tilføj egne ekstra kolonner via **Indstillinger**
-- Dark mode kan slås til/fra i **Indstillinger**
+- Appen kører altid i **dark mode**, inklusive mørk Windows-titellinje på understøttede Windows-versioner
 - Tilføj kolonnen **Udløber** via **Indstillinger**
 - Grønne reminder-bokse vises for poster der udløber indenfor 5 dage
 - Import/eksport af budget i JSON eller CSV
 - Lokal autosave i `%APPDATA%/Budget/budget_data.json`
+- `ikon.ico` i rodmappen bruges som appens ikon og favicon/titellinjeikon ved build
 
 ## Kør app lokalt (C#)
 
