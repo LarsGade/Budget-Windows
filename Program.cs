@@ -39,6 +39,7 @@ public class BudgetForm : Form
     private bool closeToTray = false;
     private bool openMinimized = false;
     private bool showOnlyInTray = false;
+    private bool fitWindowToGrid = true;
     private bool isExiting = false;
     private bool initialWindowStateApplied = false;
     private MenuStrip? menu;
@@ -50,6 +51,7 @@ public class BudgetForm : Form
     private ToolStripMenuItem? openMinimizedMenuItem;
     private ToolStripMenuItem? showOnlyInTrayMenuItem;
     private ToolStripMenuItem? showExpiryColumnMenuItem;
+    private ToolStripMenuItem? fitWindowMenuItem;
     private ColumnStyle? gridScrollColumnStyle;
     private NotifyIcon? trayIcon;
     private Button? addButton;
@@ -83,6 +85,9 @@ public class BudgetForm : Form
         settings.DropDownItems.Add("Skrifttype i app", null, (_, _) => ChangeAppFont());
         settings.DropDownItems.Add("Tekststørrelse i skema", null, (_, _) => ChangeTableFontSize());
         settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter", null, (_, _) => ChangeHeadingFontSize());
+        fitWindowMenuItem = new ToolStripMenuItem("Tilpas vindue") { CheckOnClick = true, Checked = fitWindowToGrid };
+        fitWindowMenuItem.CheckedChanged += (_, _) => SetFitWindowToGrid(fitWindowMenuItem.Checked);
+        settings.DropDownItems.Add(fitWindowMenuItem);
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add(BuildLanguageMenu());
         settings.DropDownItems.Add(BuildWindowsViewMenu());
@@ -286,6 +291,7 @@ public class BudgetForm : Form
         if (openMinimizedMenuItem is not null) openMinimizedMenuItem.Checked = openMinimized;
         if (showOnlyInTrayMenuItem is not null) showOnlyInTrayMenuItem.Checked = showOnlyInTray;
         if (showExpiryColumnMenuItem is not null) showExpiryColumnMenuItem.Checked = columns.Contains(ExpiryColumn);
+        if (fitWindowMenuItem is not null) { fitWindowMenuItem.Text = "Tilpas vindue"; fitWindowMenuItem.Checked = fitWindowToGrid; }
         if (addButton is not null) addButton.Text = L("AddItem");
         if (editButton is not null) editButton.Text = L("EditItem");
         if (deleteButton is not null) deleteButton.Text = L("DeleteItem");
@@ -610,20 +616,36 @@ public class BudgetForm : Form
 
     private void AutoResizeWindowToFitGrid()
     {
-        if (grid.Columns.Count == 0) return;
-
+        if (!fitWindowToGrid || grid.Columns.Count == 0)
+            return;
 
         const int contentPadding = 28;
-        int scrollBarWidth = gridScrollBar.Visible ? gridScrollBar.Width : 0;
+        int desiredGridHeight = grid.ColumnHeadersHeight + grid.Rows.Cast<DataGridViewRow>().Sum(r => r.Height) + 2;
+        int nonGridHeight = ClientSize.Height - grid.Height;
+        int desiredClientHeight = nonGridHeight + desiredGridHeight;
+
+        var screenBounds = Screen.FromControl(this).WorkingArea;
+        int chromeWidth = Width - ClientSize.Width;
+        int chromeHeight = Height - ClientSize.Height;
+        int maxClientWidth = screenBounds.Width - chromeWidth;
+        int maxClientHeight = screenBounds.Height - chromeHeight;
+
+        bool needsVerticalScroll = desiredClientHeight > maxClientHeight;
+        int scrollBarWidth = needsVerticalScroll ? gridScrollBar.Width : 0;
         int desiredClientWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + scrollBarWidth + contentPadding;
 
-        int chromeWidth = Width - ClientSize.Width;
-        int requiredWindowWidth = desiredClientWidth + chromeWidth;
-        if (MinimumSize.Width != requiredWindowWidth)
-            MinimumSize = new Size(requiredWindowWidth, MinimumSize.Height);
+        int targetClientWidth = Math.Min(desiredClientWidth, maxClientWidth);
+        int targetClientHeight = Math.Min(desiredClientHeight, maxClientHeight);
+        var targetClientSize = new Size(targetClientWidth, targetClientHeight);
+        var targetWindowSize = new Size(targetClientWidth + chromeWidth, targetClientHeight + chromeHeight);
 
-        if (ClientSize.Width != desiredClientWidth)
-            ClientSize = new Size(desiredClientWidth, ClientSize.Height);
+        MinimumSize = targetWindowSize;
+        MaximumSize = targetWindowSize;
+
+        if (ClientSize != targetClientSize)
+            ClientSize = targetClientSize;
+
+        UpdateGridScrollBarLayout();
     }
 
     private void RefreshReminders()
@@ -660,6 +682,22 @@ public class BudgetForm : Form
     {
         using var dlg = new ItemForm(columns, initial, MethodOptions, appFontFamily, language);
         if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null) onSave(dlg.Result);
+    }
+
+    private void SetFitWindowToGrid(bool enabled)
+    {
+        fitWindowToGrid = enabled;
+        if (!fitWindowToGrid)
+        {
+            MinimumSize = new Size(280, 520);
+            MaximumSize = Size.Empty;
+        }
+        else
+        {
+            AutoResizeWindowToFitGrid();
+        }
+
+        SaveLocalData();
     }
 
     private void FitColumnsToContent()
@@ -823,7 +861,8 @@ public class BudgetForm : Form
         MinimizeToTray = minimizeToTray,
         CloseToTray = closeToTray,
         OpenMinimized = openMinimized,
-        ShowOnlyInTray = showOnlyInTray
+        ShowOnlyInTray = showOnlyInTray,
+        FitWindowToGrid = fitWindowToGrid
     };
 
     private void SaveLocalData()
@@ -869,6 +908,7 @@ public class BudgetForm : Form
         closeToTray = settings.CloseToTray;
         openMinimized = settings.OpenMinimized;
         showOnlyInTray = settings.ShowOnlyInTray;
+        fitWindowToGrid = settings.FitWindowToGrid;
 
         EnsureDefaultColumns();
 
@@ -1058,6 +1098,7 @@ public class Settings {
     [JsonPropertyName("close_to_tray")] public bool CloseToTray { get; set; }
     [JsonPropertyName("open_minimized")] public bool OpenMinimized { get; set; }
     [JsonPropertyName("show_only_in_tray")] public bool ShowOnlyInTray { get; set; }
+    [JsonPropertyName("fit_window_to_grid")] public bool FitWindowToGrid { get; set; } = true;
 }
 
 public class DatePickerForm : Form
@@ -1122,6 +1163,10 @@ public static class DialogTheme
                     button.BackColor = PanelBackground;
                     button.ForeColor = Foreground;
                     button.FlatStyle = FlatStyle.Flat;
+                    button.AutoSize = true;
+                    button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                    button.MinimumSize = new Size(Math.Max(button.MinimumSize.Width, 90), Math.Max(button.MinimumSize.Height, 28));
+                    button.Padding = new Padding(10, 3, 10, 3);
                     button.FlatAppearance.BorderColor = Border;
                     button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 120, 215);
                     button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0, 90, 170);
@@ -1152,11 +1197,11 @@ public static class Prompt
 {
     public static string? Show(string text, string caption, string initialValue = "")
     {
-        using var f = new Form() { Width = 360, Height = 150, Text = caption, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog };
+        using var f = new Form() { Width = 420, Height = 150, Text = caption, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog };
         var l = new Label() { Left = 12, Top = 12, Text = text, AutoSize = true };
-        var t = new TextBox() { Left = 12, Top = 36, Width = 320, Text = initialValue };
-        var ok = new Button() { Text = "OK", Left = 176, Width = 75, Top = 72, DialogResult = DialogResult.OK };
-        var cancel = new Button() { Text = "Annuller", Left = 257, Width = 75, Top = 72, DialogResult = DialogResult.Cancel };
+        var t = new TextBox() { Left = 12, Top = 36, Width = 380, Text = initialValue };
+        var ok = new Button() { Text = "OK", Left = 200, Width = 90, Top = 72, DialogResult = DialogResult.OK };
+        var cancel = new Button() { Text = "Annuller", Left = 296, Width = 96, Top = 72, DialogResult = DialogResult.Cancel };
         f.Controls.AddRange([l, t, ok, cancel]); f.AcceptButton = ok; f.CancelButton = cancel;
         DialogTheme.Apply(f, "Segoe UI");
         return f.ShowDialog() == DialogResult.OK ? t.Text : null;
