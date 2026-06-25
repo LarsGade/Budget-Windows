@@ -376,7 +376,7 @@ public class BudgetForm : Form
     {
         menu.BackColor = Color.FromArgb(42, 42, 42);
         menu.ForeColor = Color.FromArgb(242, 242, 242);
-        menu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColorTable());
+        menu.Renderer = new DarkMenuRenderer();
         closeBudgetItem.BackColor = menu.BackColor;
         closeBudgetItem.ForeColor = menu.ForeColor;
     }
@@ -506,7 +506,7 @@ public class BudgetForm : Form
         {
             MainMenuStrip.BackColor = Color.FromArgb(42, 42, 42);
             MainMenuStrip.ForeColor = Color.FromArgb(242, 242, 242);
-            MainMenuStrip.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColorTable());
+            MainMenuStrip.Renderer = new DarkMenuRenderer();
         }
         ApplyMenuButtonTheme(bg, fg);
     }
@@ -1624,6 +1624,17 @@ public static class ScrollBarTheme
 
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr hWnd, string? pszSubAppName, string? pszSubIdList);
+}
+
+public class DarkMenuRenderer : ToolStripProfessionalRenderer
+{
+    public DarkMenuRenderer() : base(new DarkMenuColorTable()) { }
+
+    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+    {
+        e.ArrowColor = Color.White;
+        base.OnRenderArrow(e);
+    }
 }
 
 public class DarkMenuColorTable : ProfessionalColorTable
