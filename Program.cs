@@ -24,6 +24,7 @@ public class BudgetForm : Form
     private readonly DarkGridScrollBar gridScrollBar;
     private readonly Label totalLabel = new() { AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), Text = "0 kr." };
     private readonly FlowLayoutPanel reminderPanel = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+    private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 300 };
 
     private List<string> columns = [..DefaultColumns];
     private List<Dictionary<string, string>> items = [];
@@ -61,6 +62,8 @@ public class BudgetForm : Form
     private int hoveredRowIndex = -1;
 
     private string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
+    private string CacheDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Budget", "Cache");
+    private string TempCacheDirectory => Path.Combine(Path.GetTempPath(), "Budget");
 
     public BudgetForm()
     {
@@ -93,6 +96,7 @@ public class BudgetForm : Form
         settings.DropDownItems.Add(BuildWindowsViewMenu());
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
+        settings.DropDownItems.Add("Ryd cache", null, (_, _) => ClearCacheAndRestart());
         ConfigureSettingsMenuColors(settings);
         menu.Items.Add(settings);
         AddMenuButtonHosts(menu);
@@ -151,6 +155,11 @@ public class BudgetForm : Form
         Controls.Add(root);
         Controls.Add(menu);
         RegisterDeselectHandlers(this);
+        saveTimer.Tick += (_, _) =>
+        {
+            saveTimer.Stop();
+            SaveLocalDataImmediately();
+        };
 
         LoadLocalData();
         ApplyLanguage();
@@ -390,7 +399,7 @@ public class BudgetForm : Form
             return;
         }
 
-        SaveLocalData();
+        SaveLocalDataImmediately();
         trayIcon?.Dispose();
     }
 
@@ -588,14 +597,7 @@ public class BudgetForm : Form
         SortItems();
         BuildColumns();
 
-        grid.Rows.Clear();
-        int total = 0;
-        foreach (var item in items)
-        {
-            total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
-            var row = columns.Select(c => FormatCellValue(c, item.GetValueOrDefault(c, ""))).ToArray();
-            grid.Rows.Add(row);
-        }
+        int total = PopulateRows();
         totalLabel.Text = FormatDkk(total.ToString());
         FitColumnsToContent();
         RefreshReminders();
@@ -604,6 +606,34 @@ public class BudgetForm : Form
         SaveLocalData();
         grid.ClearSelection();
         grid.CurrentCell = null;
+    }
+
+    private int PopulateRows()
+    {
+        grid.SuspendLayout();
+        try
+        {
+            grid.Rows.Clear();
+            int total = 0;
+            var rows = new List<DataGridViewRow>(items.Count);
+            foreach (var item in items)
+            {
+                total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
+                var values = columns.Select(c => FormatCellValue(c, item.GetValueOrDefault(c, ""))).ToArray();
+                var row = new DataGridViewRow();
+                row.CreateCells(grid, values);
+                rows.Add(row);
+            }
+
+            if (rows.Count > 0)
+                grid.Rows.AddRange([.. rows]);
+
+            return total;
+        }
+        finally
+        {
+            grid.ResumeLayout();
+        }
     }
 
     private void UpdateGridScrollBarLayout()
@@ -708,6 +738,25 @@ public class BudgetForm : Form
     }
 
     private void AddCustomColumn() { var c = Prompt.Show("Navn på ny kolonne:", "Ny kolonne"); if (string.IsNullOrWhiteSpace(c) || columns.Contains(c)) return; columns.Add(c); foreach (var it in items) it.TryAdd(c, ""); RefreshGrid(); }
+    private void ClearCacheAndRestart()
+    {
+        if (MessageBox.Show("Vil du rydde appens cache og genstarte? Dine budgetdata bevares.", "Ryd cache", MessageBoxButtons.YesNo) != DialogResult.Yes)
+            return;
+
+        TryDeleteDirectory(CacheDirectory);
+        TryDeleteDirectory(TempCacheDirectory);
+        isExiting = true;
+        SaveLocalDataImmediately();
+        Application.Restart();
+        Close();
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        if (Directory.Exists(path))
+            Directory.Delete(path, true);
+    }
+
     private void SetExpiryColumnVisibility(bool visible)
     {
         if (visible)
@@ -750,14 +799,7 @@ public class BudgetForm : Form
         if (grid.Columns.Contains(sortColumn))
             grid.Columns[sortColumn].HeaderCell.SortGlyphDirection = sortDesc ? SortOrder.Descending : SortOrder.Ascending;
 
-        grid.Rows.Clear();
-        int total = 0;
-        foreach (var item in items)
-        {
-            total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
-            var row = columns.Select(c => FormatCellValue(c, item.GetValueOrDefault(c, ""))).ToArray();
-            grid.Rows.Add(row);
-        }
+        int total = PopulateRows();
 
         totalLabel.Text = FormatDkk(total.ToString());
         FitColumnsToContent();
@@ -867,6 +909,13 @@ public class BudgetForm : Form
 
     private void SaveLocalData()
     {
+        saveTimer.Stop();
+        saveTimer.Start();
+    }
+
+    private void SaveLocalDataImmediately()
+    {
+        saveTimer.Stop();
         Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
         var store = new Store { Columns = columns, Items = items, Settings = BuildSettings() };
         File.WriteAllText(DataFile, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
