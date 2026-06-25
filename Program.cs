@@ -20,9 +20,11 @@ public class BudgetForm : Form
     private const string ExpiryColumn = "Udløber";
     private static readonly string[] MethodOptions = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"];
 
-    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = false, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
+    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = false, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells, ScrollBars = ScrollBars.None };
+    private readonly DarkGridScrollBar gridScrollBar;
     private readonly Label totalLabel = new() { AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), Text = "0 kr." };
     private readonly FlowLayoutPanel reminderPanel = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+    private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 300 };
 
     private List<string> columns = [..DefaultColumns];
     private List<Dictionary<string, string>> items = [];
@@ -38,6 +40,7 @@ public class BudgetForm : Form
     private bool closeToTray = false;
     private bool openMinimized = false;
     private bool showOnlyInTray = false;
+    private bool fitWindowToGrid = true;
     private bool isExiting = false;
     private bool initialWindowStateApplied = false;
     private MenuStrip? menu;
@@ -48,41 +51,67 @@ public class BudgetForm : Form
     private ToolStripMenuItem? minimizeCloseToTrayMenuItem;
     private ToolStripMenuItem? openMinimizedMenuItem;
     private ToolStripMenuItem? showOnlyInTrayMenuItem;
+    private ToolStripMenuItem? showExpiryColumnMenuItem;
+    private ToolStripMenuItem? fitWindowMenuItem;
+    private ColumnStyle? gridScrollColumnStyle;
     private NotifyIcon? trayIcon;
     private Button? addButton;
     private Button? editButton;
     private Button? deleteButton;
     private Label? creditLabel;
+    private ToolStripMenuItem? allBudgetsMenuItem;
+    private Control? gridHost;
+    private Panel? noBudgetPanel;
+    private Button? noBudgetButton;
+    private string? currentBudgetPath;
+    private List<string> budgetFiles = [];
 
-    private string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
+    private bool HasBudget => !string.IsNullOrWhiteSpace(currentBudgetPath);
+    private string LegacyDataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
+    private string BudgetIndexFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_index.json");
+    private string CacheDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Budget", "Cache");
+    private string TempCacheDirectory => Path.Combine(Path.GetTempPath(), "Budget");
 
     public BudgetForm()
     {
         Text = "Budget";
         Icon = AppIconLoader.LoadIcon();
         ShowIcon = Icon is not null;
-        MinimumSize = new Size(860, 520);
+        MinimumSize = new Size(280, 520);
         Size = new Size(980, 620);
         StartPosition = FormStartPosition.CenterScreen;
+        gridScrollBar = new DarkGridScrollBar(grid) { Dock = DockStyle.Fill, Width = 18 };
 
         menu = new MenuStrip();
         var settings = new ToolStripMenuItem("☰") { ToolTipText = "Indstillinger", AccessibleName = "Indstillinger" };
         settingsMenuItem = settings;
-        settings.DropDownItems.Add("Importer budget...", null, (_, _) => ImportBudget());
-        settings.DropDownItems.Add("Eksporter budget...", null, (_, _) => ExportBudget());
+        settings.DropDownItems.Add("Tilføj budget", null, (_, _) => AddBudget());
+        allBudgetsMenuItem = new ToolStripMenuItem("Alle budgetter");
+        allBudgetsMenuItem.DropDownOpening += (_, _) => RebuildAllBudgetsMenu();
+        settings.DropDownItems.Add(allBudgetsMenuItem);
         settings.DropDownItems.Add(new ToolStripSeparator());
-        settings.DropDownItems.Add("Tilføj 'Udløber'-kolonne", null, (_, _) => AddExpiryColumn());
-        settings.DropDownItems.Add("Tilføj kolonne...", null, (_, _) => AddCustomColumn());
-        settings.DropDownItems.Add("Skrifttype i app...", null, (_, _) => ChangeAppFont());
-        settings.DropDownItems.Add("Tekststørrelse i skema...", null, (_, _) => ChangeTableFontSize());
-        settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter...", null, (_, _) => ChangeHeadingFontSize());
+        settings.DropDownItems.Add("Importer budget", null, (_, _) => ImportBudget());
+        settings.DropDownItems.Add("Eksporter budget", null, (_, _) => ExportBudget());
+        settings.DropDownItems.Add(new ToolStripSeparator());
+        showExpiryColumnMenuItem = new ToolStripMenuItem("Vis udløberkolonne") { CheckOnClick = true, Checked = columns.Contains(ExpiryColumn) };
+        showExpiryColumnMenuItem.CheckedChanged += (_, _) => SetExpiryColumnVisibility(showExpiryColumnMenuItem.Checked);
+        settings.DropDownItems.Add(showExpiryColumnMenuItem);
+        settings.DropDownItems.Add("Tilføj kolonne", null, (_, _) => AddCustomColumn());
+        settings.DropDownItems.Add("Skrifttype i app", null, (_, _) => ChangeAppFont());
+        settings.DropDownItems.Add("Tekststørrelse i skema", null, (_, _) => ChangeTableFontSize());
+        settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter", null, (_, _) => ChangeHeadingFontSize());
+        fitWindowMenuItem = new ToolStripMenuItem("Tilpas vindue") { CheckOnClick = true, Checked = fitWindowToGrid };
+        fitWindowMenuItem.CheckedChanged += (_, _) => SetFitWindowToGrid(fitWindowMenuItem.Checked);
+        settings.DropDownItems.Add(fitWindowMenuItem);
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add(BuildLanguageMenu());
         settings.DropDownItems.Add(BuildWindowsViewMenu());
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add("Nulstil data", null, (_, _) => ResetData());
+        settings.DropDownItems.Add("Ryd cache", null, (_, _) => ClearCacheAndRestart());
         ConfigureSettingsMenuColors(settings);
         menu.Items.Add(settings);
+        AddMenuButtonHosts(menu);
         MainMenuStrip = menu;
 
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), RowCount = 3 };
@@ -90,23 +119,16 @@ public class BudgetForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1 };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var buttonPanel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-        var addBtn = new Button { Text = "Tilføj post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
-        var editBtn = new Button { Text = "Rediger post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
-        var delBtn = new Button { Text = "Slet post", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 6, 10, 6) };
-        addButton = addBtn; editButton = editBtn; deleteButton = delBtn;
-        addBtn.Click += (_, _) => AddItem();
-        editBtn.Click += (_, _) => EditItem();
-        delBtn.Click += (_, _) => DeleteItem();
-        buttonPanel.Controls.AddRange([addBtn, editBtn, delBtn]);
         reminderPanel.Dock = DockStyle.Right;
-        top.Controls.Add(buttonPanel, 0, 0);
-        top.Controls.Add(reminderPanel, 1, 0);
+        top.Controls.Add(reminderPanel, 0, 0);
 
+        grid.HandleCreated += (_, _) => ScrollBarTheme.EnableDarkMode(grid.Handle);
         grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
+        grid.Scroll += (_, _) => gridScrollBar.UpdateFromGrid();
+        grid.MouseWheel += (_, e) => gridScrollBar.ScrollWheel(e.Delta);
+        grid.SizeChanged += (_, _) => gridScrollBar.UpdateFromGrid();
         grid.CellClick += (_, _) => { };
         grid.MouseDown += (_, e) =>
         {
@@ -125,13 +147,36 @@ public class BudgetForm : Form
             creditLabel!.Location = new Point(2, Math.Max(0, bottom.ClientSize.Height - creditLabel.Height));
         };
 
+        var gridTable = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty };
+        gridHost = gridTable;
+        gridScrollColumnStyle = new ColumnStyle(SizeType.Absolute, gridScrollBar.Width);
+        gridTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        gridTable.ColumnStyles.Add(gridScrollColumnStyle);
+        gridTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        grid.Margin = Padding.Empty;
+        gridScrollBar.Margin = Padding.Empty;
+        gridTable.Controls.Add(grid, 0, 0);
+        gridTable.Controls.Add(gridScrollBar, 1, 0);
+
+        noBudgetButton = new Button { Text = "Tilføj budget", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(24, 12, 24, 12), FlatStyle = FlatStyle.Flat };
+        noBudgetButton.Click += (_, _) => AddBudget();
+        noBudgetPanel = new Panel { Dock = DockStyle.Fill, Visible = false };
+        noBudgetPanel.Controls.Add(noBudgetButton);
+        noBudgetPanel.Resize += (_, _) => CenterNoBudgetButton();
+
         root.Controls.Add(top, 0, 0);
-        root.Controls.Add(grid, 0, 1);
+        root.Controls.Add(gridTable, 0, 1);
+        root.Controls.Add(noBudgetPanel, 0, 1);
         root.Controls.Add(bottom, 0, 2);
 
         Controls.Add(root);
         Controls.Add(menu);
         RegisterDeselectHandlers(this);
+        saveTimer.Tick += (_, _) =>
+        {
+            saveTimer.Stop();
+            SaveLocalDataImmediately();
+        };
 
         LoadLocalData();
         ApplyLanguage();
@@ -146,6 +191,34 @@ public class BudgetForm : Form
                 HideToTray();
         };
         FormClosing += OnFormClosing;
+    }
+
+    private void AddMenuButtonHosts(MenuStrip menuStrip)
+    {
+        addButton = CreateMenuButton("Tilføj post", AddItem);
+        editButton = CreateMenuButton("Redigér post", EditItem);
+        deleteButton = CreateMenuButton("Slet post", DeleteItem);
+
+        menuStrip.Items.Add(new ToolStripControlHost(addButton) { Margin = new Padding(6, 2, 0, 2) });
+        menuStrip.Items.Add(new ToolStripControlHost(editButton) { Margin = new Padding(6, 2, 0, 2) });
+        menuStrip.Items.Add(new ToolStripControlHost(deleteButton) { Margin = new Padding(6, 2, 0, 2) });
+    }
+
+    private Button CreateMenuButton(string text, Action onClick)
+    {
+        var button = new Button
+        {
+            Text = text,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlatStyle = FlatStyle.Flat,
+            Margin = Padding.Empty,
+            Padding = new Padding(10, 1, 10, 1),
+            MinimumSize = new Size(0, 24)
+        };
+        button.FlatAppearance.BorderSize = 1;
+        button.Click += (_, _) => onClick();
+        return button;
     }
 
     private ToolStripMenuItem BuildLanguageMenu()
@@ -203,7 +276,7 @@ public class BudgetForm : Form
         ["OpenInTray"] = "Åbn i meddelelsesområde", ["MinimizeToTray"] = "Minimer til meddelelsesområde",
         ["CloseToTray"] = "Luk til meddelelsesområde", ["MinimizeCloseToTray"] = "Minimer/Luk til meddelelsesområde",
         ["OpenMinimized"] = "Åbn minimeret", ["CloseBudget"] = "Luk Budget", ["AddItem"] = "Tilføj post",
-        ["EditItem"] = "Rediger post", ["DeleteItem"] = "Slet post", ["DevelopedBy"] = "Udviklet af Lars Gade",
+        ["EditItem"] = "Redigér post", ["DeleteItem"] = "Slet post", ["DevelopedBy"] = "Udviklet af Lars Gade",
         ["ShowOnlyInTray"] = "Vis kun i meddelelsesområde"
     };
 
@@ -243,9 +316,12 @@ public class BudgetForm : Form
         if (minimizeCloseToTrayMenuItem is not null) minimizeCloseToTrayMenuItem.Checked = minimizeToTray && closeToTray;
         if (openMinimizedMenuItem is not null) openMinimizedMenuItem.Checked = openMinimized;
         if (showOnlyInTrayMenuItem is not null) showOnlyInTrayMenuItem.Checked = showOnlyInTray;
+        if (showExpiryColumnMenuItem is not null) showExpiryColumnMenuItem.Checked = columns.Contains(ExpiryColumn);
+        if (fitWindowMenuItem is not null) { fitWindowMenuItem.Text = "Tilpas vindue"; fitWindowMenuItem.Checked = fitWindowToGrid; }
         if (addButton is not null) addButton.Text = L("AddItem");
         if (editButton is not null) editButton.Text = L("EditItem");
         if (deleteButton is not null) deleteButton.Text = L("DeleteItem");
+        if (noBudgetButton is not null) noBudgetButton.Text = "Tilføj budget";
         if (creditLabel is not null) creditLabel.Text = L("DevelopedBy");
         UpdateTrayMenu();
     }
@@ -341,7 +417,7 @@ public class BudgetForm : Form
             return;
         }
 
-        SaveLocalData();
+        SaveLocalDataImmediately();
         trayIcon?.Dispose();
     }
 
@@ -395,24 +471,57 @@ public class BudgetForm : Form
         grid.BackgroundColor = bg;
         grid.DefaultCellStyle.BackColor = Color.FromArgb(39, 39, 39);
         grid.DefaultCellStyle.ForeColor = fg;
+        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(0, 120, 215);
+        grid.DefaultCellStyle.SelectionForeColor = Color.White;
         grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(53, 53, 53);
+        grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = Color.FromArgb(0, 120, 215);
+        grid.AlternatingRowsDefaultCellStyle.SelectionForeColor = Color.White;
         grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(59, 59, 59);
         grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
+        grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
         grid.EnableHeadersVisualStyles = false;
         grid.AllowUserToResizeColumns = false;
         grid.AllowUserToResizeRows = false;
         grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         grid.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
+        ScrollBarTheme.EnableDarkMode(grid.Handle);
         grid.DefaultCellStyle.Font = new Font(appFontFamily, tableFontSize);
-        grid.ColumnHeadersDefaultCellStyle.Font = new Font(appFontFamily, headingFontSize, FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font(appFontFamily, headingFontSize * 1.08f, FontStyle.Bold);
         grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = grid.ColumnHeadersDefaultCellStyle.BackColor;
         grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = grid.ColumnHeadersDefaultCellStyle.ForeColor;
         totalLabel.Font = new Font(appFontFamily, 16, FontStyle.Bold);
+        if (noBudgetPanel is not null) { noBudgetPanel.BackColor = bg; noBudgetPanel.ForeColor = fg; }
+        if (noBudgetButton is not null)
+        {
+            noBudgetButton.BackColor = Color.FromArgb(42, 42, 42);
+            noBudgetButton.ForeColor = fg;
+            noBudgetButton.FlatAppearance.BorderColor = Color.FromArgb(105, 105, 105);
+            noBudgetButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 120, 215);
+            noBudgetButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(0, 90, 170);
+            noBudgetButton.Font = new Font(appFontFamily, 14f, FontStyle.Bold);
+            CenterNoBudgetButton();
+        }
         if (MainMenuStrip is not null)
         {
             MainMenuStrip.BackColor = Color.FromArgb(42, 42, 42);
             MainMenuStrip.ForeColor = Color.FromArgb(242, 242, 242);
             MainMenuStrip.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColorTable());
+        }
+        ApplyMenuButtonTheme(bg, fg);
+    }
+
+    private void ApplyMenuButtonTheme(Color bg, Color fg)
+    {
+        foreach (var button in new[] { addButton, editButton, deleteButton })
+        {
+            if (button is null) continue;
+            button.BackColor = Color.FromArgb(42, 42, 42);
+            button.ForeColor = fg;
+            button.FlatAppearance.BorderColor = Color.FromArgb(105, 105, 105);
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 120, 215);
+            button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0, 90, 170);
+            button.Font = new Font(appFontFamily, 9f, FontStyle.Regular);
         }
     }
 
@@ -464,7 +573,7 @@ public class BudgetForm : Form
         grid.Columns.Clear();
         foreach (var col in columns)
         {
-            var c = new DataGridViewTextBoxColumn { Name = col, HeaderText = ColumnTitle(col) };
+            var c = new DataGridViewTextBoxColumn { Name = col, HeaderText = ColumnTitle(col), AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells };
             if (col == "Beløb") c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             if (col == ExpiryColumn) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             c.FillWeight = col switch { "Beløb" => 16, ExpiryColumn => 20, "Post" or "Udbyder" => 28, _ => 22 };
@@ -479,7 +588,7 @@ public class BudgetForm : Form
     {
         foreach (Control control in parent.Controls)
         {
-            if (control != grid)
+            if (control != grid && control != addButton && control != editButton && control != deleteButton && control != menu)
             {
                 control.MouseDown += (_, _) =>
                 {
@@ -494,53 +603,96 @@ public class BudgetForm : Form
 
     private void RefreshGrid()
     {
-        var previousWidths = grid.Columns.Cast<DataGridViewColumn>()
-            .ToDictionary(c => c.Name, c => c.Width);
+        UpdateBudgetVisibility();
+        if (!HasBudget)
+        {
+            grid.Rows.Clear();
+            totalLabel.Text = FormatDkk("0");
+            return;
+        }
 
         SortItems();
         BuildColumns();
 
-        foreach (DataGridViewColumn column in grid.Columns)
-            if (previousWidths.TryGetValue(column.Name, out var width))
-                column.Width = width;
-
-        grid.Rows.Clear();
-        int total = 0;
-        foreach (var item in items)
-        {
-            total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
-            var row = columns.Select(c => c == "Beløb" ? FormatDkk(item.GetValueOrDefault(c, "0")) : item.GetValueOrDefault(c, "")).ToArray();
-            grid.Rows.Add(row);
-        }
+        int total = PopulateRows();
         totalLabel.Text = FormatDkk(total.ToString());
+        FitColumnsToContent();
         RefreshReminders();
+        UpdateGridScrollBarLayout();
+        AutoResizeWindowToFitGrid();
         SaveLocalData();
         grid.ClearSelection();
         grid.CurrentCell = null;
     }
 
+    private int PopulateRows()
+    {
+        grid.SuspendLayout();
+        try
+        {
+            grid.Rows.Clear();
+            int total = 0;
+            var rows = new List<DataGridViewRow>(items.Count);
+            foreach (var item in items)
+            {
+                total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
+                var values = columns.Select(c => FormatCellValue(c, item.GetValueOrDefault(c, ""))).ToArray();
+                var row = new DataGridViewRow();
+                row.CreateCells(grid, values);
+                rows.Add(row);
+            }
+
+            if (rows.Count > 0)
+                grid.Rows.AddRange([.. rows]);
+
+            return total;
+        }
+        finally
+        {
+            grid.ResumeLayout();
+        }
+    }
+
+    private void UpdateGridScrollBarLayout()
+    {
+        gridScrollBar.UpdateFromGrid();
+        if (gridScrollColumnStyle is not null)
+            gridScrollColumnStyle.Width = gridScrollBar.Visible ? gridScrollBar.Width : 0;
+        gridScrollBar.Parent?.PerformLayout();
+    }
+
     private void AutoResizeWindowToFitGrid()
     {
-        if (grid.Columns.Count == 0) return;
+        if (!fitWindowToGrid || grid.Columns.Count == 0)
+            return;
 
-
-        const int extraColumnPadding = 36;
-        int gridContentWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + extraColumnPadding;
-
-        int rowCount = Math.Max(1, grid.Rows.Count);
-        int rowsHeight = rowCount * grid.RowTemplate.Height;
-        int reminderHeight = reminderPanel.PreferredSize.Height;
-        int desiredClientHeight = 260 + rowsHeight + reminderHeight;
-
-        int desiredClientWidth = 180 + gridContentWidth;
+        const int contentPadding = 28;
+        int desiredGridHeight = grid.ColumnHeadersHeight + grid.Rows.Cast<DataGridViewRow>().Sum(r => r.Height) + 2;
+        int nonGridHeight = ClientSize.Height - grid.Height;
+        int desiredClientHeight = nonGridHeight + desiredGridHeight;
 
         var screenBounds = Screen.FromControl(this).WorkingArea;
-        int maxWidth = screenBounds.Width - 40;
-        int maxHeight = screenBounds.Height - 40;
+        int chromeWidth = Width - ClientSize.Width;
+        int chromeHeight = Height - ClientSize.Height;
+        int maxClientWidth = screenBounds.Width - chromeWidth;
+        int maxClientHeight = screenBounds.Height - chromeHeight;
 
-        int targetWidth = Math.Clamp(desiredClientWidth, MinimumSize.Width, maxWidth);
-        int targetHeight = Math.Clamp(desiredClientHeight, MinimumSize.Height, maxHeight);
-        Size = new Size(targetWidth, targetHeight);
+        bool needsVerticalScroll = desiredClientHeight > maxClientHeight;
+        int scrollBarWidth = needsVerticalScroll ? gridScrollBar.Width : 0;
+        int desiredClientWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + scrollBarWidth + contentPadding;
+
+        int targetClientWidth = Math.Min(desiredClientWidth, maxClientWidth);
+        int targetClientHeight = Math.Min(desiredClientHeight, maxClientHeight);
+        var targetClientSize = new Size(targetClientWidth, targetClientHeight);
+        var targetWindowSize = new Size(targetClientWidth + chromeWidth, targetClientHeight + chromeHeight);
+
+        MinimumSize = targetWindowSize;
+        MaximumSize = targetWindowSize;
+
+        if (ClientSize != targetClientSize)
+            ClientSize = targetClientSize;
+
+        UpdateGridScrollBarLayout();
     }
 
     private void RefreshReminders()
@@ -553,7 +705,7 @@ public class BudgetForm : Form
             int days = (d.Date - DateTime.Today).Days;
             if (days is < 0 or > 5) continue;
             string dayTxt = days == 0 ? "i dag" : $"om {days} dage";
-            var lbl = new Label { AutoSize = true, Text = $"'{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({ExpiryDateUtils.Format(d)})", BackColor = Color.FromArgb(146, 225, 138), ForeColor = Color.FromArgb(0, 59, 0), Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+            var lbl = new Label { AutoSize = true, Text = $"'{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({ExpiryDateUtils.Format(d)})", BackColor = Color.FromArgb(192, 57, 43), ForeColor = Color.White, Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
             reminderPanel.Controls.Add(lbl);
         }
     }
@@ -579,8 +731,67 @@ public class BudgetForm : Form
         if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null) onSave(dlg.Result);
     }
 
+    private void SetFitWindowToGrid(bool enabled)
+    {
+        fitWindowToGrid = enabled;
+        if (!fitWindowToGrid)
+        {
+            MinimumSize = new Size(280, 520);
+            MaximumSize = Size.Empty;
+        }
+        else
+        {
+            AutoResizeWindowToFitGrid();
+        }
+
+        SaveLocalData();
+    }
+
+    private void FitColumnsToContent()
+    {
+        grid.AutoResizeColumns(DataGridViewAutoSizeColumnsMode.AllCells);
+        foreach (DataGridViewColumn column in grid.Columns)
+            column.Width += 12;
+    }
+
     private void AddCustomColumn() { var c = Prompt.Show("Navn på ny kolonne:", "Ny kolonne"); if (string.IsNullOrWhiteSpace(c) || columns.Contains(c)) return; columns.Add(c); foreach (var it in items) it.TryAdd(c, ""); RefreshGrid(); }
-    private void AddExpiryColumn() { if (columns.Contains(ExpiryColumn)) { MessageBox.Show("Kolonnen 'Udløber' findes allerede.", "Info"); return; } columns.Add(ExpiryColumn); foreach (var it in items) it.TryAdd(ExpiryColumn, ""); RefreshGrid(); }
+    private void ClearCacheAndRestart()
+    {
+        if (MessageBox.Show("Vil du rydde appens cache og genstarte? Dine budgetdata bevares.", "Ryd cache", MessageBoxButtons.YesNo) != DialogResult.Yes)
+            return;
+
+        TryDeleteDirectory(CacheDirectory);
+        TryDeleteDirectory(TempCacheDirectory);
+        isExiting = true;
+        SaveLocalDataImmediately();
+        Application.Restart();
+        Close();
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        if (Directory.Exists(path))
+            Directory.Delete(path, true);
+    }
+
+    private void SetExpiryColumnVisibility(bool visible)
+    {
+        if (visible)
+        {
+            if (!columns.Contains(ExpiryColumn))
+                columns.Add(ExpiryColumn);
+            foreach (var it in items)
+                it.TryAdd(ExpiryColumn, "");
+        }
+        else
+        {
+            columns.Remove(ExpiryColumn);
+            if (sortColumn == ExpiryColumn)
+                sortColumn = "Post";
+        }
+
+        RefreshGrid();
+    }
     private void ResetData() { if (MessageBox.Show("Slet alle poster og kolonner?", "Nulstil", MessageBoxButtons.YesNo) != DialogResult.Yes) return; columns = [..DefaultColumns]; items = []; RefreshGrid(); }
     private void SortBy(string c)
     {
@@ -605,22 +816,29 @@ public class BudgetForm : Form
         if (grid.Columns.Contains(sortColumn))
             grid.Columns[sortColumn].HeaderCell.SortGlyphDirection = sortDesc ? SortOrder.Descending : SortOrder.Ascending;
 
-        grid.Rows.Clear();
-        int total = 0;
-        foreach (var item in items)
-        {
-            total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
-            var row = columns.Select(c => c == "Beløb" ? FormatDkk(item.GetValueOrDefault(c, "0")) : item.GetValueOrDefault(c, "")).ToArray();
-            grid.Rows.Add(row);
-        }
+        int total = PopulateRows();
 
         totalLabel.Text = FormatDkk(total.ToString());
+        FitColumnsToContent();
         RefreshReminders();
+        UpdateGridScrollBarLayout();
+        AutoResizeWindowToFitGrid();
         SaveLocalData();
         grid.ClearSelection();
         grid.CurrentCell = null;
     }
 
+
+    private static string FormatCellValue(string column, string value)
+    {
+        if (column == "Beløb")
+            return FormatDkk(value);
+
+        if (column == ExpiryColumn && ExpiryDateUtils.TryParse(value, out var expiryDate))
+            return ExpiryDateUtils.Format(expiryDate);
+
+        return value;
+    }
 
     private static int ParseAmount(string s) => int.TryParse(s.Replace(".", "").Replace(" ", "").Replace("kr", "", StringComparison.OrdinalIgnoreCase).Trim(), out var v) ? v : 0;
     private static string FormatDkk(string s) => $"{ParseAmount(s):N0}".Replace(",", ".") + " kr.";
@@ -636,6 +854,134 @@ public class BudgetForm : Form
             MessageBox.Show($"Kunne ikke eksportere: {ex.Message}", "Fejl");
         }
     }
+    private void AddBudget()
+    {
+        using var sfd = new SaveFileDialog { Filter = "JSON (*.json)|*.json", DefaultExt = "json", Title = "Tilføj budget", FileName = "budget.json" };
+        if (sfd.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        currentBudgetPath = sfd.FileName;
+        if (!budgetFiles.Contains(currentBudgetPath, StringComparer.OrdinalIgnoreCase))
+            budgetFiles.Add(currentBudgetPath);
+
+        columns = [..DefaultColumns];
+        items = [];
+        sortColumn = "Post";
+        sortDesc = false;
+        SaveBudgetIndex();
+        SaveLocalDataImmediately();
+        RefreshGrid();
+    }
+
+    private void RebuildAllBudgetsMenu()
+    {
+        if (allBudgetsMenuItem is null) return;
+        allBudgetsMenuItem.DropDownItems.Clear();
+        var existingBudgets = budgetFiles.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        budgetFiles = existingBudgets;
+        if (existingBudgets.Count == 0)
+        {
+            allBudgetsMenuItem.DropDownItems.Add("Ingen budgetter").Enabled = false;
+            return;
+        }
+
+        foreach (var path in existingBudgets)
+        {
+            var budgetItem = new ToolStripMenuItem(Path.GetFileNameWithoutExtension(path));
+            budgetItem.DropDownItems.Add("Åbn", null, (_, _) => OpenBudget(path));
+            budgetItem.DropDownItems.Add("Slet", null, (_, _) => DeleteBudget(path));
+            allBudgetsMenuItem.DropDownItems.Add(budgetItem);
+        }
+
+        ApplySettingsItemColors(allBudgetsMenuItem);
+    }
+
+    private void OpenBudget(string path)
+    {
+        if (!File.Exists(path))
+        {
+            budgetFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            SaveBudgetIndex();
+            return;
+        }
+
+        currentBudgetPath = path;
+        LoadBudgetFromPath(path);
+        SaveBudgetIndex();
+        ApplyLanguage();
+        ApplyTheme();
+        RefreshGrid();
+    }
+
+    private void DeleteBudget(string path)
+    {
+        if (MessageBox.Show($"Vil du slette budgettet '{Path.GetFileNameWithoutExtension(path)}'? Filen på PC'en slettes også.", "Slet budget", MessageBoxButtons.YesNo) != DialogResult.Yes)
+            return;
+
+        if (File.Exists(path))
+            File.Delete(path);
+        budgetFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+
+        if (string.Equals(currentBudgetPath, path, StringComparison.OrdinalIgnoreCase))
+        {
+            currentBudgetPath = budgetFiles.FirstOrDefault(File.Exists);
+            if (HasBudget)
+                LoadBudgetFromPath(currentBudgetPath!);
+            else
+            {
+                columns = [..DefaultColumns];
+                items = [];
+            }
+        }
+
+        SaveBudgetIndex();
+        RefreshGrid();
+    }
+
+    private void LoadBudgetIndex()
+    {
+        if (!File.Exists(BudgetIndexFile))
+            return;
+
+        try
+        {
+            var index = JsonSerializer.Deserialize<BudgetIndex>(File.ReadAllText(BudgetIndexFile), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            budgetFiles = index?.BudgetFiles?.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+            currentBudgetPath = string.IsNullOrWhiteSpace(index?.CurrentBudgetPath) ? budgetFiles.FirstOrDefault(File.Exists) : index.CurrentBudgetPath;
+        }
+        catch
+        {
+            budgetFiles = [];
+            currentBudgetPath = null;
+        }
+    }
+
+    private void SaveBudgetIndex()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(BudgetIndexFile)!);
+        budgetFiles = budgetFiles.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var index = new BudgetIndex { CurrentBudgetPath = currentBudgetPath, BudgetFiles = budgetFiles };
+        File.WriteAllText(BudgetIndexFile, JsonSerializer.Serialize(index, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private void UpdateBudgetVisibility()
+    {
+        bool hasBudget = HasBudget;
+        if (gridHost is not null) gridHost.Visible = hasBudget;
+        if (noBudgetPanel is not null) noBudgetPanel.Visible = !hasBudget;
+        totalLabel.Visible = hasBudget;
+        reminderPanel.Visible = hasBudget;
+        CenterNoBudgetButton();
+    }
+
+    private void CenterNoBudgetButton()
+    {
+        if (noBudgetPanel is null || noBudgetButton is null) return;
+        noBudgetButton.Location = new Point(
+            Math.Max(0, (noBudgetPanel.ClientSize.Width - noBudgetButton.Width) / 2),
+            Math.Max(0, (noBudgetPanel.ClientSize.Height - noBudgetButton.Height) / 2));
+    }
+
     private void ImportBudget()
     {
         try
@@ -702,21 +1048,58 @@ public class BudgetForm : Form
         MinimizeToTray = minimizeToTray,
         CloseToTray = closeToTray,
         OpenMinimized = openMinimized,
-        ShowOnlyInTray = showOnlyInTray
+        ShowOnlyInTray = showOnlyInTray,
+        FitWindowToGrid = fitWindowToGrid
     };
 
     private void SaveLocalData()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
+        saveTimer.Stop();
+        saveTimer.Start();
+    }
+
+    private void SaveLocalDataImmediately()
+    {
+        saveTimer.Stop();
+        if (!HasBudget)
+            return;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(currentBudgetPath!)!);
         var store = new Store { Columns = columns, Items = items, Settings = BuildSettings() };
-        File.WriteAllText(DataFile, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(currentBudgetPath!, JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true }));
+        SaveBudgetIndex();
     }
     private void LoadLocalData()
     {
-        if (!File.Exists(DataFile)) return;
+        LoadBudgetIndex();
+        if (!HasBudget && File.Exists(LegacyDataFile))
+        {
+            currentBudgetPath = LegacyDataFile;
+            budgetFiles.Add(LegacyDataFile);
+            SaveBudgetIndex();
+        }
+
+        if (HasBudget && !File.Exists(currentBudgetPath))
+        {
+            currentBudgetPath = budgetFiles.FirstOrDefault(File.Exists);
+            SaveBudgetIndex();
+        }
+
+        if (!HasBudget)
+        {
+            columns = [..DefaultColumns];
+            items = [];
+            return;
+        }
+
+        LoadBudgetFromPath(currentBudgetPath!);
+    }
+
+    private void LoadBudgetFromPath(string path)
+    {
         try
         {
-            var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(DataFile), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             if (s != null)
                 ApplyLoadedStore(s);
         }
@@ -748,6 +1131,7 @@ public class BudgetForm : Form
         closeToTray = settings.CloseToTray;
         openMinimized = settings.OpenMinimized;
         showOnlyInTray = settings.ShowOnlyInTray;
+        fitWindowToGrid = settings.FitWindowToGrid;
 
         EnsureDefaultColumns();
 
@@ -880,6 +1264,7 @@ public class ItemForm : Form
         btns.Controls.Add(cancel); btns.Controls.Add(save);
         layout.Controls.Add(btns, 0, row); layout.SetColumnSpan(btns, 2);
         Controls.Add(layout);
+        DialogTheme.Apply(this, appFontFamily);
         AcceptButton = save; CancelButton = cancel;
     }
 
@@ -922,6 +1307,7 @@ public static class ExpiryDateUtils
     }
 }
 
+public class BudgetIndex { public string? CurrentBudgetPath { get; set; } public List<string> BudgetFiles { get; set; } = []; }
 public class Store { public List<string> Columns { get; set; } = []; public List<Dictionary<string, string>> Items { get; set; } = []; public Settings Settings { get; set; } = new(); }
 public class Settings {
     [JsonPropertyName("dark_mode")] public bool DarkMode { get; set; }
@@ -936,6 +1322,7 @@ public class Settings {
     [JsonPropertyName("close_to_tray")] public bool CloseToTray { get; set; }
     [JsonPropertyName("open_minimized")] public bool OpenMinimized { get; set; }
     [JsonPropertyName("show_only_in_tray")] public bool ShowOnlyInTray { get; set; }
+    [JsonPropertyName("fit_window_to_grid")] public bool FitWindowToGrid { get; set; } = true;
 }
 
 public class DatePickerForm : Form
@@ -956,9 +1343,77 @@ public class DatePickerForm : Form
         var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12) };
         panel.Controls.Add(picker); panel.Controls.Add(ok); panel.Controls.Add(cancel);
         Controls.Add(panel);
+        DialogTheme.Apply(this, appFontFamily);
         Font = new Font(appFontFamily, 10);
         AcceptButton = ok;
         CancelButton = cancel;
+    }
+}
+
+public static class DialogTheme
+{
+    private static readonly Color Background = Color.FromArgb(31, 31, 31);
+    private static readonly Color PanelBackground = Color.FromArgb(42, 42, 42);
+    private static readonly Color FieldBackground = Color.FromArgb(39, 39, 39);
+    private static readonly Color Foreground = Color.FromArgb(242, 242, 242);
+    private static readonly Color Border = Color.FromArgb(105, 105, 105);
+
+    public static void Apply(Form form, string fontFamily)
+    {
+        form.BackColor = Background;
+        form.ForeColor = Foreground;
+        form.Font = new Font(fontFamily, 10f);
+        TitleBarTheme.EnableDarkMode(form.Handle);
+        ApplyToControls(form.Controls);
+        form.HandleCreated += (_, _) => TitleBarTheme.EnableDarkMode(form.Handle);
+    }
+
+    private static void ApplyToControls(Control.ControlCollection controls)
+    {
+        foreach (Control control in controls)
+        {
+            switch (control)
+            {
+                case TextBox textBox:
+                    textBox.BackColor = FieldBackground;
+                    textBox.ForeColor = Foreground;
+                    textBox.BorderStyle = BorderStyle.FixedSingle;
+                    break;
+                case ComboBox comboBox:
+                    comboBox.BackColor = FieldBackground;
+                    comboBox.ForeColor = Foreground;
+                    break;
+                case Button button:
+                    button.BackColor = PanelBackground;
+                    button.ForeColor = Foreground;
+                    button.FlatStyle = FlatStyle.Flat;
+                    button.AutoSize = true;
+                    button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                    button.MinimumSize = new Size(Math.Max(button.MinimumSize.Width, 90), Math.Max(button.MinimumSize.Height, 28));
+                    button.Padding = new Padding(10, 3, 10, 3);
+                    button.FlatAppearance.BorderColor = Border;
+                    button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 120, 215);
+                    button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0, 90, 170);
+                    break;
+                case DateTimePicker picker:
+                    picker.CalendarMonthBackground = FieldBackground;
+                    picker.CalendarForeColor = Foreground;
+                    picker.CalendarTitleBackColor = PanelBackground;
+                    picker.CalendarTitleForeColor = Foreground;
+                    break;
+                case Panel or TableLayoutPanel or FlowLayoutPanel:
+                    control.BackColor = Background;
+                    control.ForeColor = Foreground;
+                    break;
+                default:
+                    control.BackColor = Background;
+                    control.ForeColor = Foreground;
+                    break;
+            }
+
+            if (control.HasChildren)
+                ApplyToControls(control.Controls);
+        }
     }
 }
 
@@ -966,12 +1421,13 @@ public static class Prompt
 {
     public static string? Show(string text, string caption, string initialValue = "")
     {
-        using var f = new Form() { Width = 360, Height = 150, Text = caption, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog };
+        using var f = new Form() { Width = 420, Height = 150, Text = caption, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog };
         var l = new Label() { Left = 12, Top = 12, Text = text, AutoSize = true };
-        var t = new TextBox() { Left = 12, Top = 36, Width = 320, Text = initialValue };
-        var ok = new Button() { Text = "OK", Left = 176, Width = 75, Top = 72, DialogResult = DialogResult.OK };
-        var cancel = new Button() { Text = "Annuller", Left = 257, Width = 75, Top = 72, DialogResult = DialogResult.Cancel };
+        var t = new TextBox() { Left = 12, Top = 36, Width = 380, Text = initialValue };
+        var ok = new Button() { Text = "OK", Left = 200, Width = 90, Top = 72, DialogResult = DialogResult.OK };
+        var cancel = new Button() { Text = "Annuller", Left = 296, Width = 96, Top = 72, DialogResult = DialogResult.Cancel };
         f.Controls.AddRange([l, t, ok, cancel]); f.AcceptButton = ok; f.CancelButton = cancel;
+        DialogTheme.Apply(f, "Segoe UI");
         return f.ShowDialog() == DialogResult.OK ? t.Text : null;
     }
 }
@@ -1009,10 +1465,176 @@ public static class TitleBarTheme
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int attributeValue, int attributeSize);
 }
 
+public class DarkGridScrollBar : Control
+{
+    private readonly DataGridView grid;
+    private Rectangle thumbBounds = Rectangle.Empty;
+    private bool dragging;
+    private int dragOffset;
+
+    public DarkGridScrollBar(DataGridView grid)
+    {
+        this.grid = grid;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.FromArgb(31, 31, 31);
+        ForeColor = Color.FromArgb(112, 112, 112);
+        Cursor = Cursors.Hand;
+    }
+
+    public void UpdateFromGrid()
+    {
+        Visible = grid.Rows.Count > SafeDisplayedRowCount();
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.Clear(Color.FromArgb(31, 31, 31));
+        using var trackBrush = new SolidBrush(Color.FromArgb(31, 31, 31));
+        e.Graphics.FillRectangle(trackBrush, ClientRectangle);
+
+        thumbBounds = CalculateThumbBounds();
+        if (thumbBounds == Rectangle.Empty)
+            return;
+
+        using var thumbBrush = new SolidBrush(Color.FromArgb(112, 112, 112));
+        e.Graphics.FillRectangle(thumbBrush, thumbBounds);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || thumbBounds == Rectangle.Empty)
+            return;
+
+        if (thumbBounds.Contains(e.Location))
+        {
+            dragging = true;
+            dragOffset = e.Y - thumbBounds.Top;
+            Capture = true;
+        }
+        else
+        {
+            ScrollToValue(ValueFromY(e.Y - thumbBounds.Height / 2));
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (dragging)
+            ScrollToValue(ValueFromY(e.Y - dragOffset));
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        dragging = false;
+        Capture = false;
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        ScrollWheel(e.Delta);
+    }
+
+    public void ScrollWheel(int delta)
+    {
+        int direction = delta > 0 ? -1 : 1;
+        ScrollToValue(SafeFirstDisplayedRowIndex() + direction * SystemInformation.MouseWheelScrollLines);
+    }
+
+    private Rectangle CalculateThumbBounds()
+    {
+        int rowCount = grid.Rows.Count;
+        int visibleRows = SafeDisplayedRowCount();
+        int maxValue = Math.Max(0, rowCount - visibleRows);
+        if (rowCount == 0 || maxValue == 0 || ClientSize.Height <= 0)
+            return Rectangle.Empty;
+
+        int thumbHeight = Math.Clamp((int)Math.Round(ClientSize.Height * (visibleRows / (double)rowCount)), 32, ClientSize.Height);
+        int travel = Math.Max(1, ClientSize.Height - thumbHeight);
+        int top = (int)Math.Round(travel * (SafeFirstDisplayedRowIndex() / (double)maxValue));
+        return new Rectangle(Width / 2 - 2, top, 4, thumbHeight);
+    }
+
+    private int ValueFromY(int y)
+    {
+        int visibleRows = SafeDisplayedRowCount();
+        int maxValue = Math.Max(0, grid.Rows.Count - visibleRows);
+        int travel = Math.Max(1, ClientSize.Height - Math.Max(thumbBounds.Height, 32));
+        return Math.Clamp((int)Math.Round(maxValue * (y / (double)travel)), 0, maxValue);
+    }
+
+    private void ScrollToValue(int value)
+    {
+        if (grid.Rows.Count == 0)
+            return;
+
+        int maxValue = Math.Max(0, grid.Rows.Count - SafeDisplayedRowCount());
+        int target = Math.Clamp(value, 0, maxValue);
+        try
+        {
+            grid.FirstDisplayedScrollingRowIndex = target;
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        Invalidate();
+    }
+
+    private int SafeDisplayedRowCount()
+    {
+        try
+        {
+            return Math.Max(1, grid.DisplayedRowCount(false));
+        }
+        catch (InvalidOperationException)
+        {
+            return Math.Max(1, grid.Height / Math.Max(1, grid.RowTemplate.Height));
+        }
+    }
+
+    private int SafeFirstDisplayedRowIndex()
+    {
+        try
+        {
+            return grid.FirstDisplayedScrollingRowIndex < 0 ? 0 : grid.FirstDisplayedScrollingRowIndex;
+        }
+        catch (InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+}
+
+public static class ScrollBarTheme
+{
+    public static void EnableDarkMode(IntPtr handle)
+    {
+        if (!OperatingSystem.IsWindows() || handle == IntPtr.Zero)
+            return;
+
+        SetWindowTheme(handle, "DarkMode_Explorer", null);
+    }
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hWnd, string? pszSubAppName, string? pszSubIdList);
+}
+
 public class DarkMenuColorTable : ProfessionalColorTable
 {
-    public override Color MenuItemSelected => Color.FromArgb(64, 64, 64);
-    public override Color MenuItemBorder => Color.FromArgb(96, 96, 96);
+    public override Color MenuItemSelected => Color.FromArgb(0, 120, 215);
+    public override Color MenuItemSelectedGradientBegin => Color.FromArgb(0, 120, 215);
+    public override Color MenuItemSelectedGradientEnd => Color.FromArgb(0, 120, 215);
+    public override Color MenuItemPressedGradientBegin => Color.FromArgb(0, 90, 170);
+    public override Color MenuItemPressedGradientMiddle => Color.FromArgb(0, 90, 170);
+    public override Color MenuItemPressedGradientEnd => Color.FromArgb(0, 90, 170);
+    public override Color MenuItemBorder => Color.FromArgb(0, 120, 215);
     public override Color MenuBorder => Color.FromArgb(90, 90, 90);
     public override Color ToolStripDropDownBackground => Color.FromArgb(42, 42, 42);
     public override Color ImageMarginGradientBegin => Color.FromArgb(42, 42, 42);
