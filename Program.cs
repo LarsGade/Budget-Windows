@@ -25,6 +25,7 @@ public class BudgetForm : Form
     private readonly Label totalLabel = new() { AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), Text = "0 kr." };
     private readonly FlowLayoutPanel reminderPanel = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 300 };
+    private readonly System.Windows.Forms.Timer selectionClearTimer = new() { Interval = 10_000 };
 
     private List<string> columns = [..DefaultColumns];
     private List<Dictionary<string, string>> items = [];
@@ -128,12 +129,13 @@ public class BudgetForm : Form
         grid.Scroll += (_, _) => gridScrollBar.UpdateFromGrid();
         grid.MouseWheel += (_, e) => gridScrollBar.ScrollWheel(e.Delta);
         grid.SizeChanged += (_, _) => gridScrollBar.UpdateFromGrid();
-        grid.CellClick += (_, _) => { };
+        grid.SelectionChanged += (_, _) => StartSelectionClearTimer();
+        grid.CellClick += (_, _) => StartSelectionClearTimer();
         grid.MouseDown += (_, e) =>
         {
             var hit = grid.HitTest(e.X, e.Y);
             if (hit.Type == DataGridViewHitTestType.None)
-                grid.ClearSelection();
+                ClearGridSelection();
         };
 
         var bottom = new Panel { Dock = DockStyle.Fill, Height = 40 };
@@ -176,6 +178,7 @@ public class BudgetForm : Form
             saveTimer.Stop();
             SaveLocalDataImmediately();
         };
+        selectionClearTimer.Tick += (_, _) => ClearGridSelection();
 
         LoadLocalData();
         ApplyLanguage();
@@ -580,6 +583,25 @@ public class BudgetForm : Form
             grid.Columns[sortColumn].HeaderCell.SortGlyphDirection = sortDesc ? SortOrder.Descending : SortOrder.Ascending;
     }
 
+    private void StartSelectionClearTimer()
+    {
+        if (grid.SelectedRows.Count == 0)
+        {
+            selectionClearTimer.Stop();
+            return;
+        }
+
+        selectionClearTimer.Stop();
+        selectionClearTimer.Start();
+    }
+
+    private void ClearGridSelection()
+    {
+        selectionClearTimer.Stop();
+        grid.ClearSelection();
+        grid.CurrentCell = null;
+    }
+
     private void RegisterDeselectHandlers(Control parent)
     {
         foreach (Control control in parent.Controls)
@@ -589,7 +611,7 @@ public class BudgetForm : Form
                 control.MouseDown += (_, _) =>
                 {
                     if (grid.Focused || grid.SelectedRows.Count > 0)
-                        grid.ClearSelection();
+                        ClearGridSelection();
                 };
             }
             if (control.HasChildren)
@@ -617,8 +639,7 @@ public class BudgetForm : Form
         UpdateGridScrollBarLayout();
         AutoResizeWindowToFitGrid();
         SaveLocalData();
-        grid.ClearSelection();
-        grid.CurrentCell = null;
+        ClearGridSelection();
     }
 
     private int PopulateRows()
@@ -710,6 +731,7 @@ public class BudgetForm : Form
     private void EditItem()
     {
         if (grid.CurrentRow == null) { MessageBox.Show("Vælg en post først.", "Info"); return; }
+        selectionClearTimer.Stop();
         int i = grid.CurrentRow.Index; if (i < 0 || i >= items.Count) return;
         OpenItemDialog(items[i], d => { items[i] = d; RefreshGrid(); }, () => { items.RemoveAt(i); RefreshGrid(); });
     }
@@ -819,8 +841,7 @@ public class BudgetForm : Form
         UpdateGridScrollBarLayout();
         AutoResizeWindowToFitGrid();
         SaveLocalData();
-        grid.ClearSelection();
-        grid.CurrentCell = null;
+        ClearGridSelection();
     }
 
 
