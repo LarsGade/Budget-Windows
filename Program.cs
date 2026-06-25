@@ -50,6 +50,7 @@ public class BudgetForm : Form
     private ToolStripMenuItem? openMinimizedMenuItem;
     private ToolStripMenuItem? showOnlyInTrayMenuItem;
     private ToolStripMenuItem? showExpiryColumnMenuItem;
+    private ColumnStyle? gridScrollColumnStyle;
     private NotifyIcon? trayIcon;
     private Button? addButton;
     private Button? editButton;
@@ -67,7 +68,7 @@ public class BudgetForm : Form
         MinimumSize = new Size(280, 520);
         Size = new Size(980, 620);
         StartPosition = FormStartPosition.CenterScreen;
-        gridScrollBar = new DarkGridScrollBar(grid) { Dock = DockStyle.Right, Width = 18 };
+        gridScrollBar = new DarkGridScrollBar(grid) { Dock = DockStyle.Fill, Width = 18 };
 
         menu = new MenuStrip();
         var settings = new ToolStripMenuItem("☰") { ToolTipText = "Indstillinger", AccessibleName = "Indstillinger" };
@@ -129,8 +130,9 @@ public class BudgetForm : Form
         };
 
         var gridHost = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty };
+        gridScrollColumnStyle = new ColumnStyle(SizeType.Absolute, gridScrollBar.Width);
         gridHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        gridHost.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        gridHost.ColumnStyles.Add(gridScrollColumnStyle);
         gridHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         grid.Margin = Padding.Empty;
         gridScrollBar.Margin = Padding.Empty;
@@ -591,11 +593,19 @@ public class BudgetForm : Form
         totalLabel.Text = FormatDkk(total.ToString());
         FitColumnsToContent();
         RefreshReminders();
-        gridScrollBar.UpdateFromGrid();
+        UpdateGridScrollBarLayout();
         AutoResizeWindowToFitGrid();
         SaveLocalData();
         grid.ClearSelection();
         grid.CurrentCell = null;
+    }
+
+    private void UpdateGridScrollBarLayout()
+    {
+        gridScrollBar.UpdateFromGrid();
+        if (gridScrollColumnStyle is not null)
+            gridScrollColumnStyle.Width = gridScrollBar.Visible ? gridScrollBar.Width : 0;
+        gridScrollBar.Parent?.PerformLayout();
     }
 
     private void AutoResizeWindowToFitGrid()
@@ -714,7 +724,7 @@ public class BudgetForm : Form
         totalLabel.Text = FormatDkk(total.ToString());
         FitColumnsToContent();
         RefreshReminders();
-        gridScrollBar.UpdateFromGrid();
+        UpdateGridScrollBarLayout();
         AutoResizeWindowToFitGrid();
         SaveLocalData();
         grid.ClearSelection();
@@ -991,6 +1001,7 @@ public class ItemForm : Form
         btns.Controls.Add(cancel); btns.Controls.Add(save);
         layout.Controls.Add(btns, 0, row); layout.SetColumnSpan(btns, 2);
         Controls.Add(layout);
+        DialogTheme.Apply(this, appFontFamily);
         AcceptButton = save; CancelButton = cancel;
     }
 
@@ -1067,9 +1078,73 @@ public class DatePickerForm : Form
         var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12) };
         panel.Controls.Add(picker); panel.Controls.Add(ok); panel.Controls.Add(cancel);
         Controls.Add(panel);
+        DialogTheme.Apply(this, appFontFamily);
         Font = new Font(appFontFamily, 10);
         AcceptButton = ok;
         CancelButton = cancel;
+    }
+}
+
+public static class DialogTheme
+{
+    private static readonly Color Background = Color.FromArgb(31, 31, 31);
+    private static readonly Color PanelBackground = Color.FromArgb(42, 42, 42);
+    private static readonly Color FieldBackground = Color.FromArgb(39, 39, 39);
+    private static readonly Color Foreground = Color.FromArgb(242, 242, 242);
+    private static readonly Color Border = Color.FromArgb(105, 105, 105);
+
+    public static void Apply(Form form, string fontFamily)
+    {
+        form.BackColor = Background;
+        form.ForeColor = Foreground;
+        form.Font = new Font(fontFamily, 10f);
+        TitleBarTheme.EnableDarkMode(form.Handle);
+        ApplyToControls(form.Controls);
+        form.HandleCreated += (_, _) => TitleBarTheme.EnableDarkMode(form.Handle);
+    }
+
+    private static void ApplyToControls(Control.ControlCollection controls)
+    {
+        foreach (Control control in controls)
+        {
+            switch (control)
+            {
+                case TextBox textBox:
+                    textBox.BackColor = FieldBackground;
+                    textBox.ForeColor = Foreground;
+                    textBox.BorderStyle = BorderStyle.FixedSingle;
+                    break;
+                case ComboBox comboBox:
+                    comboBox.BackColor = FieldBackground;
+                    comboBox.ForeColor = Foreground;
+                    break;
+                case Button button:
+                    button.BackColor = PanelBackground;
+                    button.ForeColor = Foreground;
+                    button.FlatStyle = FlatStyle.Flat;
+                    button.FlatAppearance.BorderColor = Border;
+                    button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 120, 215);
+                    button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0, 90, 170);
+                    break;
+                case DateTimePicker picker:
+                    picker.CalendarMonthBackground = FieldBackground;
+                    picker.CalendarForeColor = Foreground;
+                    picker.CalendarTitleBackColor = PanelBackground;
+                    picker.CalendarTitleForeColor = Foreground;
+                    break;
+                case Panel or TableLayoutPanel or FlowLayoutPanel:
+                    control.BackColor = Background;
+                    control.ForeColor = Foreground;
+                    break;
+                default:
+                    control.BackColor = Background;
+                    control.ForeColor = Foreground;
+                    break;
+            }
+
+            if (control.HasChildren)
+                ApplyToControls(control.Controls);
+        }
     }
 }
 
@@ -1083,6 +1158,7 @@ public static class Prompt
         var ok = new Button() { Text = "OK", Left = 176, Width = 75, Top = 72, DialogResult = DialogResult.OK };
         var cancel = new Button() { Text = "Annuller", Left = 257, Width = 75, Top = 72, DialogResult = DialogResult.Cancel };
         f.Controls.AddRange([l, t, ok, cancel]); f.AcceptButton = ok; f.CancelButton = cancel;
+        DialogTheme.Apply(f, "Segoe UI");
         return f.ShowDialog() == DialogResult.OK ? t.Text : null;
     }
 }
