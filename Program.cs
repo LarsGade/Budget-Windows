@@ -64,7 +64,7 @@ public class BudgetForm : Form
         Text = "Budget";
         Icon = AppIconLoader.LoadIcon();
         ShowIcon = Icon is not null;
-        MinimumSize = new Size(860, 520);
+        MinimumSize = new Size(280, 520);
         Size = new Size(980, 620);
         StartPosition = FormStartPosition.CenterScreen;
         gridScrollBar = new DarkGridScrollBar(grid) { Dock = DockStyle.Right, Width = 18 };
@@ -443,6 +443,7 @@ public class BudgetForm : Form
         grid.AlternatingRowsDefaultCellStyle.SelectionForeColor = Color.White;
         grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(59, 59, 59);
         grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
+        grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
         grid.EnableHeadersVisualStyles = false;
         grid.AllowUserToResizeColumns = false;
         grid.AllowUserToResizeRows = false;
@@ -451,7 +452,7 @@ public class BudgetForm : Form
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
         ScrollBarTheme.EnableDarkMode(grid.Handle);
         grid.DefaultCellStyle.Font = new Font(appFontFamily, tableFontSize);
-        grid.ColumnHeadersDefaultCellStyle.Font = new Font(appFontFamily, headingFontSize, FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font(appFontFamily, headingFontSize * 1.2f, FontStyle.Bold);
         grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = grid.ColumnHeadersDefaultCellStyle.BackColor;
         grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = grid.ColumnHeadersDefaultCellStyle.ForeColor;
         totalLabel.Font = new Font(appFontFamily, 16, FontStyle.Bold);
@@ -472,7 +473,7 @@ public class BudgetForm : Form
             button.BackColor = Color.FromArgb(42, 42, 42);
             button.ForeColor = fg;
             button.FlatAppearance.BorderColor = Color.FromArgb(105, 105, 105);
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(58, 58, 58);
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 120, 215);
             button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0, 90, 170);
             button.Font = new Font(appFontFamily, 9f, FontStyle.Regular);
         }
@@ -584,7 +585,7 @@ public class BudgetForm : Form
         foreach (var item in items)
         {
             total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
-            var row = columns.Select(c => c == "Beløb" ? FormatDkk(item.GetValueOrDefault(c, "0")) : item.GetValueOrDefault(c, "")).ToArray();
+            var row = columns.Select(c => FormatCellValue(c, item.GetValueOrDefault(c, ""))).ToArray();
             grid.Rows.Add(row);
         }
         totalLabel.Text = FormatDkk(total.ToString());
@@ -602,16 +603,17 @@ public class BudgetForm : Form
         if (grid.Columns.Count == 0) return;
 
 
-        const int chromePadding = 78;
+        const int contentPadding = 28;
         int scrollBarWidth = gridScrollBar.Visible ? gridScrollBar.Width : 0;
-        int gridContentWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + scrollBarWidth + chromePadding;
+        int desiredClientWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + scrollBarWidth + contentPadding;
 
         var screenBounds = Screen.FromControl(this).WorkingArea;
-        int maxWidth = screenBounds.Width - 40;
-        int targetWidth = Math.Clamp(gridContentWidth, MinimumSize.Width, maxWidth);
+        int maxClientWidth = screenBounds.Width - 40;
+        int minClientWidth = Math.Max(260, MinimumSize.Width - (Width - ClientSize.Width));
+        int targetClientWidth = Math.Clamp(desiredClientWidth, minClientWidth, maxClientWidth);
 
-        if (Width != targetWidth)
-            Width = targetWidth;
+        if (ClientSize.Width != targetClientWidth)
+            ClientSize = new Size(targetClientWidth, ClientSize.Height);
     }
 
     private void RefreshReminders()
@@ -624,7 +626,7 @@ public class BudgetForm : Form
             int days = (d.Date - DateTime.Today).Days;
             if (days is < 0 or > 5) continue;
             string dayTxt = days == 0 ? "i dag" : $"om {days} dage";
-            var lbl = new Label { AutoSize = true, Text = $"'{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({ExpiryDateUtils.Format(d)})", BackColor = Color.FromArgb(146, 225, 138), ForeColor = Color.FromArgb(0, 59, 0), Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+            var lbl = new Label { AutoSize = true, Text = $"'{it.GetValueOrDefault("Post", "Post")}' udløber {dayTxt} ({ExpiryDateUtils.Format(d)})", BackColor = Color.FromArgb(192, 57, 43), ForeColor = Color.White, Padding = new Padding(10, 5, 10, 5), Font = new Font("Segoe UI", 9, FontStyle.Bold) };
             reminderPanel.Controls.Add(lbl);
         }
     }
@@ -705,7 +707,7 @@ public class BudgetForm : Form
         foreach (var item in items)
         {
             total += ParseAmount(item.GetValueOrDefault("Beløb", "0"));
-            var row = columns.Select(c => c == "Beløb" ? FormatDkk(item.GetValueOrDefault(c, "0")) : item.GetValueOrDefault(c, "")).ToArray();
+            var row = columns.Select(c => FormatCellValue(c, item.GetValueOrDefault(c, ""))).ToArray();
             grid.Rows.Add(row);
         }
 
@@ -719,6 +721,17 @@ public class BudgetForm : Form
         grid.CurrentCell = null;
     }
 
+
+    private static string FormatCellValue(string column, string value)
+    {
+        if (column == "Beløb")
+            return FormatDkk(value);
+
+        if (column == ExpiryColumn && ExpiryDateUtils.TryParse(value, out var expiryDate))
+            return ExpiryDateUtils.Format(expiryDate);
+
+        return value;
+    }
 
     private static int ParseAmount(string s) => int.TryParse(s.Replace(".", "").Replace(" ", "").Replace("kr", "", StringComparison.OrdinalIgnoreCase).Trim(), out var v) ? v : 0;
     private static string FormatDkk(string s) => $"{ParseAmount(s):N0}".Replace(",", ".") + " kr.";
@@ -1270,8 +1283,13 @@ public static class ScrollBarTheme
 
 public class DarkMenuColorTable : ProfessionalColorTable
 {
-    public override Color MenuItemSelected => Color.FromArgb(64, 64, 64);
-    public override Color MenuItemBorder => Color.FromArgb(96, 96, 96);
+    public override Color MenuItemSelected => Color.FromArgb(0, 120, 215);
+    public override Color MenuItemSelectedGradientBegin => Color.FromArgb(0, 120, 215);
+    public override Color MenuItemSelectedGradientEnd => Color.FromArgb(0, 120, 215);
+    public override Color MenuItemPressedGradientBegin => Color.FromArgb(0, 90, 170);
+    public override Color MenuItemPressedGradientMiddle => Color.FromArgb(0, 90, 170);
+    public override Color MenuItemPressedGradientEnd => Color.FromArgb(0, 90, 170);
+    public override Color MenuItemBorder => Color.FromArgb(0, 120, 215);
     public override Color MenuBorder => Color.FromArgb(90, 90, 90);
     public override Color ToolStripDropDownBackground => Color.FromArgb(42, 42, 42);
     public override Color ImageMarginGradientBegin => Color.FromArgb(42, 42, 42);
