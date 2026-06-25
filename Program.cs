@@ -57,7 +57,6 @@ public class BudgetForm : Form
     private NotifyIcon? trayIcon;
     private Button? addButton;
     private Button? editButton;
-    private Button? deleteButton;
     private Label? creditLabel;
     private ToolStripMenuItem? allBudgetsMenuItem;
     private Control? gridHost;
@@ -197,11 +196,9 @@ public class BudgetForm : Form
     {
         addButton = CreateMenuButton("Tilføj post", AddItem);
         editButton = CreateMenuButton("Redigér post", EditItem);
-        deleteButton = CreateMenuButton("Slet post", DeleteItem);
 
         menuStrip.Items.Add(new ToolStripControlHost(addButton) { Margin = new Padding(6, 2, 0, 2) });
         menuStrip.Items.Add(new ToolStripControlHost(editButton) { Margin = new Padding(6, 2, 0, 2) });
-        menuStrip.Items.Add(new ToolStripControlHost(deleteButton) { Margin = new Padding(6, 2, 0, 2) });
     }
 
     private Button CreateMenuButton(string text, Action onClick)
@@ -320,7 +317,6 @@ public class BudgetForm : Form
         if (fitWindowMenuItem is not null) { fitWindowMenuItem.Text = "Tilpas vindue"; fitWindowMenuItem.Checked = fitWindowToGrid; }
         if (addButton is not null) addButton.Text = L("AddItem");
         if (editButton is not null) editButton.Text = L("EditItem");
-        if (deleteButton is not null) deleteButton.Text = L("DeleteItem");
         if (noBudgetButton is not null) noBudgetButton.Text = "Tilføj budget";
         if (creditLabel is not null) creditLabel.Text = L("DevelopedBy");
         UpdateTrayMenu();
@@ -513,7 +509,7 @@ public class BudgetForm : Form
 
     private void ApplyMenuButtonTheme(Color bg, Color fg)
     {
-        foreach (var button in new[] { addButton, editButton, deleteButton })
+        foreach (var button in new[] { addButton, editButton })
         {
             if (button is null) continue;
             button.BackColor = Color.FromArgb(42, 42, 42);
@@ -588,7 +584,7 @@ public class BudgetForm : Form
     {
         foreach (Control control in parent.Controls)
         {
-            if (control != grid && control != addButton && control != editButton && control != deleteButton && control != menu)
+            if (control != grid && control != addButton && control != editButton && control != menu)
             {
                 control.MouseDown += (_, _) =>
                 {
@@ -715,20 +711,19 @@ public class BudgetForm : Form
     {
         if (grid.CurrentRow == null) { MessageBox.Show("Vælg en post først.", "Info"); return; }
         int i = grid.CurrentRow.Index; if (i < 0 || i >= items.Count) return;
-        OpenItemDialog(items[i], d => { items[i] = d; RefreshGrid(); });
-    }
-    private void DeleteItem()
-    {
-        if (grid.CurrentRow == null) { MessageBox.Show("Vælg en post først.", "Info"); return; }
-        int i = grid.CurrentRow.Index; if (i < 0 || i >= items.Count) return;
-        var name = items[i].GetValueOrDefault("Post", "post");
-        if (MessageBox.Show($"Vil du slette '{name}'?", "Slet", MessageBoxButtons.YesNo) == DialogResult.Yes) { items.RemoveAt(i); RefreshGrid(); }
+        OpenItemDialog(items[i], d => { items[i] = d; RefreshGrid(); }, () => { items.RemoveAt(i); RefreshGrid(); });
     }
 
-    private void OpenItemDialog(Dictionary<string, string>? initial, Action<Dictionary<string, string>> onSave)
+    private void OpenItemDialog(Dictionary<string, string>? initial, Action<Dictionary<string, string>> onSave, Action? onDelete = null)
     {
-        using var dlg = new ItemForm(columns, initial, MethodOptions, appFontFamily, language);
-        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null) onSave(dlg.Result);
+        using var dlg = new ItemForm(columns, initial, MethodOptions, appFontFamily, language, onDelete is not null);
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        if (dlg.DeleteRequested)
+            onDelete?.Invoke();
+        else if (dlg.Result != null)
+            onSave(dlg.Result);
     }
 
     private void SetFitWindowToGrid(bool enabled)
@@ -1207,11 +1202,12 @@ public class BudgetForm : Form
 public class ItemForm : Form
 {
     public Dictionary<string, string>? Result { get; private set; }
+    public bool DeleteRequested { get; private set; }
     private readonly Dictionary<string, Control> controls = [];
     private readonly ComboBox methodCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox otherMethod = new();
 
-    public ItemForm(List<string> columns, Dictionary<string, string>? initial, string[] methods, string appFontFamily, string language = "da")
+    public ItemForm(List<string> columns, Dictionary<string, string>? initial, string[] methods, string appFontFamily, string language = "da", bool allowDelete = false)
     {
         Text = language == "en" ? "Add/edit item" : "Tilføj/rediger post"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterParent; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
@@ -1262,6 +1258,19 @@ public class ItemForm : Form
         var save = new Button { Text = language == "en" ? "Save" : "Gem" };
         save.Click += (_, _) => OnSave(columns, language);
         btns.Controls.Add(cancel); btns.Controls.Add(save);
+        if (allowDelete)
+        {
+            var delete = new Button { Text = language == "en" ? "Delete item" : "Slet post" };
+            delete.Click += (_, _) =>
+            {
+                if (MessageBox.Show(language == "en" ? "Delete this item?" : "Vil du slette denne post?", language == "en" ? "Delete" : "Slet", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                    return;
+                DeleteRequested = true;
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+            btns.Controls.Add(delete);
+        }
         layout.Controls.Add(btns, 0, row); layout.SetColumnSpan(btns, 2);
         Controls.Add(layout);
         DialogTheme.Apply(this, appFontFamily);
