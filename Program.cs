@@ -59,7 +59,6 @@ public class BudgetForm : Form
     private Button? editButton;
     private Button? deleteButton;
     private Label? creditLabel;
-    private int hoveredRowIndex = -1;
 
     private string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
     private string CacheDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Budget", "Cache");
@@ -114,9 +113,6 @@ public class BudgetForm : Form
 
         grid.HandleCreated += (_, _) => ScrollBarTheme.EnableDarkMode(grid.Handle);
         grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
-        grid.CellMouseEnter += (_, e) => SetHoveredRow(e.RowIndex);
-        grid.CellMouseLeave += (_, _) => SetHoveredRow(-1);
-        grid.MouseLeave += (_, _) => SetHoveredRow(-1);
         grid.Scroll += (_, _) => gridScrollBar.UpdateFromGrid();
         grid.MouseWheel += (_, e) => gridScrollBar.ScrollWheel(e.Delta);
         grid.SizeChanged += (_, _) => gridScrollBar.UpdateFromGrid();
@@ -553,26 +549,6 @@ public class BudgetForm : Form
 
         if (grid.Columns.Contains(sortColumn))
             grid.Columns[sortColumn].HeaderCell.SortGlyphDirection = sortDesc ? SortOrder.Descending : SortOrder.Ascending;
-    }
-
-    private void SetHoveredRow(int rowIndex)
-    {
-        if (hoveredRowIndex == rowIndex)
-            return;
-
-        if (hoveredRowIndex >= 0 && hoveredRowIndex < grid.Rows.Count)
-        {
-            grid.Rows[hoveredRowIndex].DefaultCellStyle.BackColor = Color.Empty;
-            grid.Rows[hoveredRowIndex].DefaultCellStyle.ForeColor = Color.Empty;
-        }
-
-        hoveredRowIndex = rowIndex >= 0 && rowIndex < grid.Rows.Count ? rowIndex : -1;
-
-        if (hoveredRowIndex >= 0)
-        {
-            grid.Rows[hoveredRowIndex].DefaultCellStyle.BackColor = Color.FromArgb(0, 120, 215);
-            grid.Rows[hoveredRowIndex].DefaultCellStyle.ForeColor = Color.White;
-        }
     }
 
     private void RegisterDeselectHandlers(Control parent)
