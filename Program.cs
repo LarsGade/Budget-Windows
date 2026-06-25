@@ -452,7 +452,7 @@ public class BudgetForm : Form
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
         ScrollBarTheme.EnableDarkMode(grid.Handle);
         grid.DefaultCellStyle.Font = new Font(appFontFamily, tableFontSize);
-        grid.ColumnHeadersDefaultCellStyle.Font = new Font(appFontFamily, headingFontSize * 1.2f, FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font(appFontFamily, headingFontSize * 1.08f, FontStyle.Bold);
         grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = grid.ColumnHeadersDefaultCellStyle.BackColor;
         grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = grid.ColumnHeadersDefaultCellStyle.ForeColor;
         totalLabel.Font = new Font(appFontFamily, 16, FontStyle.Bold);
@@ -607,13 +607,13 @@ public class BudgetForm : Form
         int scrollBarWidth = gridScrollBar.Visible ? gridScrollBar.Width : 0;
         int desiredClientWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + scrollBarWidth + contentPadding;
 
-        var screenBounds = Screen.FromControl(this).WorkingArea;
-        int maxClientWidth = screenBounds.Width - 40;
-        int minClientWidth = Math.Max(260, MinimumSize.Width - (Width - ClientSize.Width));
-        int targetClientWidth = Math.Clamp(desiredClientWidth, minClientWidth, maxClientWidth);
+        int chromeWidth = Width - ClientSize.Width;
+        int requiredWindowWidth = desiredClientWidth + chromeWidth;
+        if (MinimumSize.Width != requiredWindowWidth)
+            MinimumSize = new Size(requiredWindowWidth, MinimumSize.Height);
 
-        if (ClientSize.Width != targetClientWidth)
-            ClientSize = new Size(targetClientWidth, ClientSize.Height);
+        if (ClientSize.Width != desiredClientWidth)
+            ClientSize = new Size(desiredClientWidth, ClientSize.Height);
     }
 
     private void RefreshReminders()
