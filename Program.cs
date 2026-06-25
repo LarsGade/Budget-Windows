@@ -97,6 +97,7 @@ public class BudgetForm : Form
         showExpiryColumnMenuItem.CheckedChanged += (_, _) => SetExpiryColumnVisibility(showExpiryColumnMenuItem.Checked);
         settings.DropDownItems.Add(showExpiryColumnMenuItem);
         settings.DropDownItems.Add("Tilføj kolonne", null, (_, _) => AddCustomColumn());
+        settings.DropDownItems.Add("Slet kolonne", null, (_, _) => DeleteCustomColumn());
         settings.DropDownItems.Add("Skrifttype i app", null, (_, _) => ChangeAppFont());
         settings.DropDownItems.Add("Tekststørrelse i skema", null, (_, _) => ChangeTableFontSize());
         settings.DropDownItems.Add("Skriftstørrelse i kolonneoverskrifter", null, (_, _) => ChangeHeadingFontSize());
@@ -771,7 +772,44 @@ public class BudgetForm : Form
             column.Width += 12;
     }
 
-    private void AddCustomColumn() { var c = Prompt.Show("Navn på ny kolonne:", "Ny kolonne"); if (string.IsNullOrWhiteSpace(c) || columns.Contains(c)) return; columns.Add(c); foreach (var it in items) it.TryAdd(c, ""); RefreshGrid(); }
+    private void AddCustomColumn()
+    {
+        var result = ColumnAddForm.Show(this, columns, appFontFamily);
+        if (result is null || string.IsNullOrWhiteSpace(result.Name) || columns.Contains(result.Name))
+            return;
+
+        int index = Math.Clamp(result.Index, 0, columns.Count);
+        columns.Insert(index, result.Name);
+        foreach (var it in items)
+            it.TryAdd(result.Name, "");
+        RefreshGrid();
+    }
+
+    private void DeleteCustomColumn()
+    {
+        var customColumns = columns.Where(IsCustomColumn).ToList();
+        if (customColumns.Count == 0)
+        {
+            MessageBox.Show("Der er ingen brugeroprettede kolonner at slette.", "Slet kolonne");
+            return;
+        }
+
+        var column = ColumnDeleteForm.Show(this, customColumns, appFontFamily);
+        if (string.IsNullOrWhiteSpace(column))
+            return;
+
+        if (MessageBox.Show($"Vil du slette kolonnen '{column}'?", "Slet kolonne", MessageBoxButtons.YesNo) != DialogResult.Yes)
+            return;
+
+        columns.Remove(column);
+        foreach (var it in items)
+            it.Remove(column);
+        if (sortColumn == column)
+            sortColumn = "Post";
+        RefreshGrid();
+    }
+
+    private static bool IsCustomColumn(string column) => !DefaultColumns.Contains(column) && column != ExpiryColumn;
     private void ClearCacheAndRestart()
     {
         if (MessageBox.Show("Vil du rydde appens cache og genstarte? Dine budgetdata bevares.", "Ryd cache", MessageBoxButtons.YesNo) != DialogResult.Yes)
@@ -1377,6 +1415,102 @@ public class DatePickerForm : Form
         Font = new Font(appFontFamily, 10);
         AcceptButton = ok;
         CancelButton = cancel;
+    }
+}
+
+public sealed record ColumnAddResult(string Name, int Index);
+
+public class ColumnAddForm : Form
+{
+    private readonly TextBox nameTextBox = new() { Width = 240 };
+    private readonly ComboBox placementComboBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
+    private readonly IReadOnlyList<string> columns;
+
+    private ColumnAddForm(IReadOnlyList<string> columns, string appFontFamily)
+    {
+        this.columns = columns;
+        Text = "Tilføj kolonne";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterParent;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
+        layout.Controls.Add(new Label { Text = "Navn:", AutoSize = true }, 0, 0);
+        layout.Controls.Add(nameTextBox, 1, 0);
+        layout.Controls.Add(new Label { Text = "Placering:", AutoSize = true }, 0, 1);
+        placementComboBox.Items.Add("Sidst");
+        foreach (var column in columns)
+            placementComboBox.Items.Add($"Før {column}");
+        placementComboBox.SelectedIndex = 0;
+        layout.Controls.Add(placementComboBox, 1, 1);
+
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
+        var cancel = new Button { Text = "Annuller", DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
+        buttons.Controls.Add(cancel);
+        buttons.Controls.Add(ok);
+        layout.Controls.Add(buttons, 0, 2);
+        layout.SetColumnSpan(buttons, 2);
+
+        Controls.Add(layout);
+        DialogTheme.Apply(this, appFontFamily);
+        AcceptButton = ok;
+        CancelButton = cancel;
+    }
+
+    public static ColumnAddResult? Show(IWin32Window owner, IReadOnlyList<string> columns, string appFontFamily)
+    {
+        using var form = new ColumnAddForm(columns, appFontFamily);
+        if (form.ShowDialog(owner) != DialogResult.OK)
+            return null;
+
+        string name = form.nameTextBox.Text.Trim();
+        int index = form.placementComboBox.SelectedIndex <= 0 ? columns.Count : form.placementComboBox.SelectedIndex - 1;
+        return new ColumnAddResult(name, index);
+    }
+}
+
+public class ColumnDeleteForm : Form
+{
+    private readonly ComboBox columnComboBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
+
+    private ColumnDeleteForm(IReadOnlyList<string> customColumns, string appFontFamily)
+    {
+        Text = "Slet kolonne";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterParent;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12), ColumnCount = 2 };
+        layout.Controls.Add(new Label { Text = "Kolonne:", AutoSize = true }, 0, 0);
+        columnComboBox.Items.AddRange(customColumns.Cast<object>().ToArray());
+        columnComboBox.SelectedIndex = 0;
+        layout.Controls.Add(columnComboBox, 1, 0);
+
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
+        var cancel = new Button { Text = "Annuller", DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
+        buttons.Controls.Add(cancel);
+        buttons.Controls.Add(ok);
+        layout.Controls.Add(buttons, 0, 1);
+        layout.SetColumnSpan(buttons, 2);
+
+        Controls.Add(layout);
+        DialogTheme.Apply(this, appFontFamily);
+        AcceptButton = ok;
+        CancelButton = cancel;
+    }
+
+    public static string? Show(IWin32Window owner, IReadOnlyList<string> customColumns, string appFontFamily)
+    {
+        using var form = new ColumnDeleteForm(customColumns, appFontFamily);
+        return form.ShowDialog(owner) == DialogResult.OK ? (string?)form.columnComboBox.SelectedItem : null;
     }
 }
 
