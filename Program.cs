@@ -1260,7 +1260,7 @@ public class ItemForm : Form
         btns.Controls.Add(cancel); btns.Controls.Add(save);
         if (allowDelete)
         {
-            var delete = new Button { Text = language == "en" ? "Delete item" : "Slet post" };
+            var delete = new Button { Text = language == "en" ? "Delete item" : "Slet post", Tag = "danger" };
             delete.Click += (_, _) =>
             {
                 if (MessageBox.Show(language == "en" ? "Delete this item?" : "Vil du slette denne post?", language == "en" ? "Delete" : "Slet", MessageBoxButtons.YesNo) != DialogResult.Yes)
@@ -1393,16 +1393,17 @@ public static class DialogTheme
                     comboBox.ForeColor = Foreground;
                     break;
                 case Button button:
-                    button.BackColor = PanelBackground;
-                    button.ForeColor = Foreground;
+                    bool isDanger = string.Equals(button.Tag as string, "danger", StringComparison.OrdinalIgnoreCase);
+                    button.BackColor = isDanger ? Color.FromArgb(192, 57, 43) : PanelBackground;
+                    button.ForeColor = Color.White;
                     button.FlatStyle = FlatStyle.Flat;
                     button.AutoSize = true;
                     button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
                     button.MinimumSize = new Size(Math.Max(button.MinimumSize.Width, 90), Math.Max(button.MinimumSize.Height, 28));
                     button.Padding = new Padding(10, 3, 10, 3);
                     button.FlatAppearance.BorderColor = Border;
-                    button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 120, 215);
-                    button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0, 90, 170);
+                    button.FlatAppearance.MouseOverBackColor = isDanger ? Color.FromArgb(231, 76, 60) : Color.FromArgb(0, 120, 215);
+                    button.FlatAppearance.MouseDownBackColor = isDanger ? Color.FromArgb(146, 43, 33) : Color.FromArgb(0, 90, 170);
                     break;
                 case DateTimePicker picker:
                     picker.CalendarMonthBackground = FieldBackground;
