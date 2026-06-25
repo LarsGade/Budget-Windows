@@ -20,7 +20,8 @@ public class BudgetForm : Form
     private const string ExpiryColumn = "Udløber";
     private static readonly string[] MethodOptions = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"];
 
-    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = false, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells };
+    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = false, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells, ScrollBars = ScrollBars.None };
+    private readonly DarkGridScrollBar gridScrollBar;
     private readonly Label totalLabel = new() { AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), Text = "0 kr." };
     private readonly FlowLayoutPanel reminderPanel = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
 
@@ -54,6 +55,7 @@ public class BudgetForm : Form
     private Button? editButton;
     private Button? deleteButton;
     private Label? creditLabel;
+    private int hoveredRowIndex = -1;
 
     private string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
 
@@ -65,6 +67,7 @@ public class BudgetForm : Form
         MinimumSize = new Size(860, 520);
         Size = new Size(980, 620);
         StartPosition = FormStartPosition.CenterScreen;
+        gridScrollBar = new DarkGridScrollBar(grid) { Dock = DockStyle.Right, Width = 18 };
 
         menu = new MenuStrip();
         var settings = new ToolStripMenuItem("☰") { ToolTipText = "Indstillinger", AccessibleName = "Indstillinger" };
@@ -101,6 +104,12 @@ public class BudgetForm : Form
 
         grid.HandleCreated += (_, _) => ScrollBarTheme.EnableDarkMode(grid.Handle);
         grid.ColumnHeaderMouseClick += (_, e) => SortBy(columns[e.ColumnIndex]);
+        grid.CellMouseEnter += (_, e) => SetHoveredRow(e.RowIndex);
+        grid.CellMouseLeave += (_, _) => SetHoveredRow(-1);
+        grid.MouseLeave += (_, _) => SetHoveredRow(-1);
+        grid.Scroll += (_, _) => gridScrollBar.UpdateFromGrid();
+        grid.MouseWheel += (_, e) => gridScrollBar.ScrollWheel(e.Delta);
+        grid.SizeChanged += (_, _) => gridScrollBar.UpdateFromGrid();
         grid.CellClick += (_, _) => { };
         grid.MouseDown += (_, e) =>
         {
@@ -119,8 +128,17 @@ public class BudgetForm : Form
             creditLabel!.Location = new Point(2, Math.Max(0, bottom.ClientSize.Height - creditLabel.Height));
         };
 
+        var gridHost = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty };
+        gridHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        gridHost.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        gridHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        grid.Margin = Padding.Empty;
+        gridScrollBar.Margin = Padding.Empty;
+        gridHost.Controls.Add(grid, 0, 0);
+        gridHost.Controls.Add(gridScrollBar, 1, 0);
+
         root.Controls.Add(top, 0, 0);
-        root.Controls.Add(grid, 0, 1);
+        root.Controls.Add(gridHost, 0, 1);
         root.Controls.Add(bottom, 0, 2);
 
         Controls.Add(root);
@@ -519,6 +537,26 @@ public class BudgetForm : Form
             grid.Columns[sortColumn].HeaderCell.SortGlyphDirection = sortDesc ? SortOrder.Descending : SortOrder.Ascending;
     }
 
+    private void SetHoveredRow(int rowIndex)
+    {
+        if (hoveredRowIndex == rowIndex)
+            return;
+
+        if (hoveredRowIndex >= 0 && hoveredRowIndex < grid.Rows.Count)
+        {
+            grid.Rows[hoveredRowIndex].DefaultCellStyle.BackColor = Color.Empty;
+            grid.Rows[hoveredRowIndex].DefaultCellStyle.ForeColor = Color.Empty;
+        }
+
+        hoveredRowIndex = rowIndex >= 0 && rowIndex < grid.Rows.Count ? rowIndex : -1;
+
+        if (hoveredRowIndex >= 0)
+        {
+            grid.Rows[hoveredRowIndex].DefaultCellStyle.BackColor = Color.FromArgb(0, 120, 215);
+            grid.Rows[hoveredRowIndex].DefaultCellStyle.ForeColor = Color.White;
+        }
+    }
+
     private void RegisterDeselectHandlers(Control parent)
     {
         foreach (Control control in parent.Controls)
@@ -552,6 +590,8 @@ public class BudgetForm : Form
         totalLabel.Text = FormatDkk(total.ToString());
         FitColumnsToContent();
         RefreshReminders();
+        gridScrollBar.UpdateFromGrid();
+        AutoResizeWindowToFitGrid();
         SaveLocalData();
         grid.ClearSelection();
         grid.CurrentCell = null;
@@ -562,23 +602,16 @@ public class BudgetForm : Form
         if (grid.Columns.Count == 0) return;
 
 
-        const int extraColumnPadding = 36;
-        int gridContentWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + extraColumnPadding;
-
-        int rowCount = Math.Max(1, grid.Rows.Count);
-        int rowsHeight = rowCount * grid.RowTemplate.Height;
-        int reminderHeight = reminderPanel.PreferredSize.Height;
-        int desiredClientHeight = 260 + rowsHeight + reminderHeight;
-
-        int desiredClientWidth = 180 + gridContentWidth;
+        const int chromePadding = 78;
+        int scrollBarWidth = gridScrollBar.Visible ? gridScrollBar.Width : 0;
+        int gridContentWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + scrollBarWidth + chromePadding;
 
         var screenBounds = Screen.FromControl(this).WorkingArea;
         int maxWidth = screenBounds.Width - 40;
-        int maxHeight = screenBounds.Height - 40;
+        int targetWidth = Math.Clamp(gridContentWidth, MinimumSize.Width, maxWidth);
 
-        int targetWidth = Math.Clamp(desiredClientWidth, MinimumSize.Width, maxWidth);
-        int targetHeight = Math.Clamp(desiredClientHeight, MinimumSize.Height, maxHeight);
-        Size = new Size(targetWidth, targetHeight);
+        if (Width != targetWidth)
+            Width = targetWidth;
     }
 
     private void RefreshReminders()
@@ -679,6 +712,8 @@ public class BudgetForm : Form
         totalLabel.Text = FormatDkk(total.ToString());
         FitColumnsToContent();
         RefreshReminders();
+        gridScrollBar.UpdateFromGrid();
+        AutoResizeWindowToFitGrid();
         SaveLocalData();
         grid.ClearSelection();
         grid.CurrentCell = null;
@@ -1070,6 +1105,153 @@ public static class TitleBarTheme
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int attributeValue, int attributeSize);
+}
+
+public class DarkGridScrollBar : Control
+{
+    private readonly DataGridView grid;
+    private Rectangle thumbBounds = Rectangle.Empty;
+    private bool dragging;
+    private int dragOffset;
+
+    public DarkGridScrollBar(DataGridView grid)
+    {
+        this.grid = grid;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.FromArgb(31, 31, 31);
+        ForeColor = Color.FromArgb(112, 112, 112);
+        Cursor = Cursors.Hand;
+    }
+
+    public void UpdateFromGrid()
+    {
+        Visible = grid.Rows.Count > SafeDisplayedRowCount();
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.Clear(Color.FromArgb(31, 31, 31));
+        using var trackBrush = new SolidBrush(Color.FromArgb(31, 31, 31));
+        e.Graphics.FillRectangle(trackBrush, ClientRectangle);
+
+        thumbBounds = CalculateThumbBounds();
+        if (thumbBounds == Rectangle.Empty)
+            return;
+
+        using var thumbBrush = new SolidBrush(Color.FromArgb(112, 112, 112));
+        e.Graphics.FillRectangle(thumbBrush, thumbBounds);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || thumbBounds == Rectangle.Empty)
+            return;
+
+        if (thumbBounds.Contains(e.Location))
+        {
+            dragging = true;
+            dragOffset = e.Y - thumbBounds.Top;
+            Capture = true;
+        }
+        else
+        {
+            ScrollToValue(ValueFromY(e.Y - thumbBounds.Height / 2));
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (dragging)
+            ScrollToValue(ValueFromY(e.Y - dragOffset));
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        dragging = false;
+        Capture = false;
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        ScrollWheel(e.Delta);
+    }
+
+    public void ScrollWheel(int delta)
+    {
+        int direction = delta > 0 ? -1 : 1;
+        ScrollToValue(SafeFirstDisplayedRowIndex() + direction * SystemInformation.MouseWheelScrollLines);
+    }
+
+    private Rectangle CalculateThumbBounds()
+    {
+        int rowCount = grid.Rows.Count;
+        int visibleRows = SafeDisplayedRowCount();
+        int maxValue = Math.Max(0, rowCount - visibleRows);
+        if (rowCount == 0 || maxValue == 0 || ClientSize.Height <= 0)
+            return Rectangle.Empty;
+
+        int thumbHeight = Math.Clamp((int)Math.Round(ClientSize.Height * (visibleRows / (double)rowCount)), 32, ClientSize.Height);
+        int travel = Math.Max(1, ClientSize.Height - thumbHeight);
+        int top = (int)Math.Round(travel * (SafeFirstDisplayedRowIndex() / (double)maxValue));
+        return new Rectangle(Width / 2 - 2, top, 4, thumbHeight);
+    }
+
+    private int ValueFromY(int y)
+    {
+        int visibleRows = SafeDisplayedRowCount();
+        int maxValue = Math.Max(0, grid.Rows.Count - visibleRows);
+        int travel = Math.Max(1, ClientSize.Height - Math.Max(thumbBounds.Height, 32));
+        return Math.Clamp((int)Math.Round(maxValue * (y / (double)travel)), 0, maxValue);
+    }
+
+    private void ScrollToValue(int value)
+    {
+        if (grid.Rows.Count == 0)
+            return;
+
+        int maxValue = Math.Max(0, grid.Rows.Count - SafeDisplayedRowCount());
+        int target = Math.Clamp(value, 0, maxValue);
+        try
+        {
+            grid.FirstDisplayedScrollingRowIndex = target;
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        Invalidate();
+    }
+
+    private int SafeDisplayedRowCount()
+    {
+        try
+        {
+            return Math.Max(1, grid.DisplayedRowCount(false));
+        }
+        catch (InvalidOperationException)
+        {
+            return Math.Max(1, grid.Height / Math.Max(1, grid.RowTemplate.Height));
+        }
+    }
+
+    private int SafeFirstDisplayedRowIndex()
+    {
+        try
+        {
+            return grid.FirstDisplayedScrollingRowIndex < 0 ? 0 : grid.FirstDisplayedScrollingRowIndex;
+        }
+        catch (InvalidOperationException)
+        {
+            return 0;
+        }
+    }
 }
 
 public static class ScrollBarTheme
