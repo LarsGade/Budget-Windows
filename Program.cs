@@ -979,6 +979,7 @@ public class BudgetForm : Form
         {
             var budgetItem = new ToolStripMenuItem(Path.GetFileNameWithoutExtension(path));
             budgetItem.DropDownItems.Add("Åbn", null, (_, _) => OpenBudget(path));
+            budgetItem.DropDownItems.Add("Luk", null, (_, _) => CloseBudget(path));
             budgetItem.DropDownItems.Add("Slet", null, (_, _) => DeleteBudget(path));
             allBudgetsMenuItem.DropDownItems.Add(budgetItem);
         }
@@ -1000,6 +1001,26 @@ public class BudgetForm : Form
         SaveBudgetIndex();
         ApplyLanguage();
         ApplyTheme();
+        RefreshGrid();
+    }
+
+    private void CloseBudget(string path)
+    {
+        bool isCurrentBudget = string.Equals(currentBudgetPath, path, StringComparison.OrdinalIgnoreCase);
+        if (isCurrentBudget)
+            SaveLocalDataImmediately();
+
+        budgetFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        if (isCurrentBudget)
+        {
+            currentBudgetPath = null;
+            columns = [..DefaultColumns];
+            items = [];
+            sortColumn = "Post";
+            sortDesc = false;
+        }
+
+        SaveBudgetIndex();
         RefreshGrid();
     }
 

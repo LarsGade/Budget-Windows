@@ -16,6 +16,7 @@ En simpel budget-app i klassisk desktop-stil bygget i **C# (WinForms)**.
 - Tilføj kolonnen **Udløber** via **Indstillinger**
 - Grønne reminder-bokse vises for poster der udløber indenfor 5 dage
 - Opret og åbn budgetfiler, som automatisk gemmes på den valgte placering
+- Luk et budget i appen uden at slette budgetfilen
 - Import/eksport af budgetdata i JSON eller CSV
 - Kun én instans af appen kan køre ad gangen
 - `ikon.ico` i rodmappen bruges som appens ikon og favicon/titellinjeikon ved build
