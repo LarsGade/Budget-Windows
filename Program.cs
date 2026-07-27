@@ -3,12 +3,20 @@ using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 
 internal static class Program
 {
     [STAThread]
     private static void Main()
     {
+        using var singleInstance = new Mutex(true, @"Local\BudgetApp.SingleInstance", out bool isFirstInstance);
+        if (!isFirstInstance)
+        {
+            MessageBox.Show("Budget kører allerede.", "Budget", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
         ApplicationConfiguration.Initialize();
         Application.Run(new BudgetForm());
     }
@@ -85,13 +93,14 @@ public class BudgetForm : Form
         menu = new MenuStrip();
         var settings = new ToolStripMenuItem("☰") { ToolTipText = "Indstillinger", AccessibleName = "Indstillinger" };
         settingsMenuItem = settings;
-        settings.DropDownItems.Add("Tilføj budget", null, (_, _) => AddBudget());
+        settings.DropDownItems.Add("Åbn budget", null, (_, _) => OpenBudgetFromDialog());
+        settings.DropDownItems.Add("Nyt budget", null, (_, _) => AddBudget());
         allBudgetsMenuItem = new ToolStripMenuItem("Alle budgetter");
         allBudgetsMenuItem.DropDownOpening += (_, _) => RebuildAllBudgetsMenu();
         settings.DropDownItems.Add(allBudgetsMenuItem);
         settings.DropDownItems.Add(new ToolStripSeparator());
-        settings.DropDownItems.Add("Importer budget", null, (_, _) => ImportBudget());
-        settings.DropDownItems.Add("Eksporter budget", null, (_, _) => ExportBudget());
+        settings.DropDownItems.Add("Importer budgetdata", null, (_, _) => ImportBudget());
+        settings.DropDownItems.Add("Eksporter budgetdata", null, (_, _) => ExportBudget());
         settings.DropDownItems.Add(new ToolStripSeparator());
         showExpiryColumnMenuItem = new ToolStripMenuItem("Vis udløberkolonne") { CheckOnClick = true, Checked = columns.Contains(ExpiryColumn) };
         showExpiryColumnMenuItem.CheckedChanged += (_, _) => SetExpiryColumnVisibility(showExpiryColumnMenuItem.Checked);
@@ -160,7 +169,7 @@ public class BudgetForm : Form
         gridTable.Controls.Add(grid, 0, 0);
         gridTable.Controls.Add(gridScrollBar, 1, 0);
 
-        noBudgetButton = new Button { Text = "Tilføj budget", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(24, 12, 24, 12), FlatStyle = FlatStyle.Flat };
+        noBudgetButton = new Button { Text = "Nyt budget", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(24, 12, 24, 12), FlatStyle = FlatStyle.Flat };
         noBudgetButton.Click += (_, _) => AddBudget();
         noBudgetPanel = new Panel { Dock = DockStyle.Fill, Visible = false };
         noBudgetPanel.Controls.Add(noBudgetButton);
@@ -321,7 +330,7 @@ public class BudgetForm : Form
         if (fitWindowMenuItem is not null) { fitWindowMenuItem.Text = "Tilpas vindue"; fitWindowMenuItem.Checked = fitWindowToGrid; }
         if (addButton is not null) addButton.Text = L("AddItem");
         if (editButton is not null) editButton.Text = L("EditItem");
-        if (noBudgetButton is not null) noBudgetButton.Text = "Tilføj budget";
+        if (noBudgetButton is not null) noBudgetButton.Text = "Nyt budget";
         if (creditLabel is not null) creditLabel.Text = L("DevelopedBy");
         UpdateTrayMenu();
     }
@@ -910,7 +919,7 @@ public class BudgetForm : Form
     }
     private void AddBudget()
     {
-        using var sfd = new SaveFileDialog { Filter = "JSON (*.json)|*.json", DefaultExt = "json", Title = "Tilføj budget", FileName = "budget.json" };
+        using var sfd = new SaveFileDialog { Filter = "JSON (*.json)|*.json", DefaultExt = "json", Title = "Nyt budget", FileName = "budget.json" };
         if (sfd.ShowDialog(this) != DialogResult.OK)
             return;
 
@@ -925,6 +934,33 @@ public class BudgetForm : Form
         SaveBudgetIndex();
         SaveLocalDataImmediately();
         RefreshGrid();
+    }
+
+    private void OpenBudgetFromDialog()
+    {
+        using var ofd = new OpenFileDialog { Filter = "Budget-filer (*.json)|*.json|Alle filer|*.*", Title = "Åbn budget" };
+        if (ofd.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            var store = JsonSerializer.Deserialize<Store>(File.ReadAllText(ofd.FileName), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (store is null)
+                throw new InvalidDataException("Filen indeholder ikke gyldige budgetdata.");
+
+            currentBudgetPath = ofd.FileName;
+            if (!budgetFiles.Contains(currentBudgetPath, StringComparer.OrdinalIgnoreCase))
+                budgetFiles.Add(currentBudgetPath);
+            ApplyLoadedStore(store);
+            SaveBudgetIndex();
+            ApplyLanguage();
+            ApplyTheme();
+            RefreshGrid();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Kunne ikke åbne budgettet: {ex.Message}", "Fejl", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void RebuildAllBudgetsMenu()
@@ -1038,6 +1074,12 @@ public class BudgetForm : Form
 
     private void ImportBudget()
     {
+        if (!HasBudget)
+        {
+            MessageBox.Show("Du skal oprette et budget, før du kan importere budgetdata.", "Intet budget", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
         try
         {
             if (LoadFromDialog()) RefreshGrid();
@@ -1050,7 +1092,7 @@ public class BudgetForm : Form
 
     private void SaveWithDialog()
     {
-        using var sfd = new SaveFileDialog { Filter = "JSON (*.json)|*.json|CSV (*.csv)|*.csv", DefaultExt = "json", Title = "Eksporter budget" };
+        using var sfd = new SaveFileDialog { Filter = "JSON (*.json)|*.json|CSV (*.csv)|*.csv", DefaultExt = "json", Title = "Eksporter budgetdata" };
         if (sfd.ShowDialog() != DialogResult.OK) return;
         if (sfd.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
         {
@@ -1063,7 +1105,7 @@ public class BudgetForm : Form
 
     private bool LoadFromDialog()
     {
-        using var ofd = new OpenFileDialog { Filter = "Budget-filer|*.json;*.csv|Alle filer|*.*", Title = "Importer budget" };
+        using var ofd = new OpenFileDialog { Filter = "Budget-filer|*.json;*.csv|Alle filer|*.*", Title = "Importer budgetdata" };
         if (ofd.ShowDialog() != DialogResult.OK) return false;
         if (ofd.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
         {

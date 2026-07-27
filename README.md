@@ -15,8 +15,9 @@ En simpel budget-app i klassisk desktop-stil bygget i **C# (WinForms)**.
 - Appen kører altid i **dark mode**, inklusive mørk Windows-titellinje på understøttede Windows-versioner
 - Tilføj kolonnen **Udløber** via **Indstillinger**
 - Grønne reminder-bokse vises for poster der udløber indenfor 5 dage
-- Import/eksport af budget i JSON eller CSV
-- Lokal autosave i `%APPDATA%/Budget/budget_data.json`
+- Opret og åbn budgetfiler, som automatisk gemmes på den valgte placering
+- Import/eksport af budgetdata i JSON eller CSV
+- Kun én instans af appen kan køre ad gangen
 - `ikon.ico` i rodmappen bruges som appens ikon og favicon/titellinjeikon ved build
 
 ## Kør app lokalt (C#)
