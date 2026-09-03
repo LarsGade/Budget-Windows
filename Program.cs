@@ -91,7 +91,18 @@ public class BudgetForm : Form
         gridScrollBar = new DarkGridScrollBar(grid) { Dock = DockStyle.Fill, Width = 18 };
 
         menu = new MenuStrip();
-        var settings = new ToolStripMenuItem("☰") { ToolTipText = "Indstillinger", AccessibleName = "Indstillinger" };
+        const double menuIconScale = 1.2;
+        menu.ImageScalingSize = new Size(
+            (int)Math.Round(menu.ImageScalingSize.Width * menuIconScale),
+            (int)Math.Round(menu.ImageScalingSize.Height * menuIconScale));
+        var settings = new ToolStripMenuItem
+        {
+            Image = MenuIconLoader.LoadImage(),
+            ImageScaling = ToolStripItemImageScaling.SizeToFit,
+            DisplayStyle = ToolStripItemDisplayStyle.Image,
+            ToolTipText = "Indstillinger",
+            AccessibleName = "Indstillinger"
+        };
         settingsMenuItem = settings;
         settings.DropDownItems.Add("Åbn budget", null, (_, _) => OpenBudgetFromDialog());
         settings.DropDownItems.Add("Nyt budget", null, (_, _) => AddBudget());
@@ -304,7 +315,7 @@ public class BudgetForm : Form
 
     private void ApplyLanguage()
     {
-        if (settingsMenuItem is not null) { settingsMenuItem.Text = "☰"; settingsMenuItem.ToolTipText = L("Settings"); settingsMenuItem.AccessibleName = L("Settings"); }
+        if (settingsMenuItem is not null) { settingsMenuItem.ToolTipText = L("Settings"); settingsMenuItem.AccessibleName = L("Settings"); }
         if (languageMenuItem is not null)
         {
             languageMenuItem.Text = "Sprog/Language";
@@ -1668,6 +1679,17 @@ public static class AppIconLoader
     {
         var iconPath = Path.Combine(AppContext.BaseDirectory, IconFileName);
         return File.Exists(iconPath) ? new Icon(iconPath) : null;
+    }
+}
+
+public static class MenuIconLoader
+{
+    private const string ImageFileName = "menu.png";
+
+    public static Image? LoadImage()
+    {
+        var imagePath = Path.Combine(AppContext.BaseDirectory, ImageFileName);
+        return File.Exists(imagePath) ? Image.FromFile(imagePath) : null;
     }
 }
 

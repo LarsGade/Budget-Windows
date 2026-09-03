@@ -20,6 +20,7 @@ En simpel budget-app i klassisk desktop-stil bygget i **C# (WinForms)**.
 - Import/eksport af budgetdata i JSON eller CSV
 - Kun én instans af appen kan køre ad gangen
 - `ikon.ico` i rodmappen bruges som appens ikon og favicon/titellinjeikon ved build
+- `menu.png` i rodmappen bruges som ikon for burgermenuen
 
 ## Kør app lokalt (C#)
 
