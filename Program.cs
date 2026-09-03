@@ -91,6 +91,10 @@ public class BudgetForm : Form
         gridScrollBar = new DarkGridScrollBar(grid) { Dock = DockStyle.Fill, Width = 18 };
 
         menu = new MenuStrip();
+        const double menuIconScale = 1.2;
+        menu.ImageScalingSize = new Size(
+            (int)Math.Round(menu.ImageScalingSize.Width * menuIconScale),
+            (int)Math.Round(menu.ImageScalingSize.Height * menuIconScale));
         var settings = new ToolStripMenuItem
         {
             Image = MenuIconLoader.LoadImage(),
