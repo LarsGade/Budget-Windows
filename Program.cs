@@ -95,6 +95,7 @@ public class BudgetForm : Form
         {
             Image = MenuIconLoader.LoadImage(),
             ImageScaling = ToolStripItemImageScaling.SizeToFit,
+            DisplayStyle = ToolStripItemDisplayStyle.Image,
             ToolTipText = "Indstillinger",
             AccessibleName = "Indstillinger"
         };
@@ -310,7 +311,7 @@ public class BudgetForm : Form
 
     private void ApplyLanguage()
     {
-        if (settingsMenuItem is not null) { settingsMenuItem.Text = "☰"; settingsMenuItem.ToolTipText = L("Settings"); settingsMenuItem.AccessibleName = L("Settings"); }
+        if (settingsMenuItem is not null) { settingsMenuItem.ToolTipText = L("Settings"); settingsMenuItem.AccessibleName = L("Settings"); }
         if (languageMenuItem is not null)
         {
             languageMenuItem.Text = "Sprog/Language";
