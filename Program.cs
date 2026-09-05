@@ -4,6 +4,8 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 internal static class Program
 {
@@ -24,7 +26,7 @@ internal static class Program
 
 public class BudgetForm : Form
 {
-    private static readonly string[] DefaultColumns = ["Post", "Udbyder", "Metode", "Beløb"];
+    private static readonly string[] DefaultColumns = ["Post", "Udbyder", "Metode", "Beløb", "Noter"];
     private const string ExpiryColumn = "Udløber";
     private static readonly string[] MethodOptions = ["Mastercard", "Betalingsservice", "PayPal", "Bankoverførsel"];
 
@@ -301,7 +303,7 @@ public class BudgetForm : Form
         ["ShowOnlyInTray"] = "Vis kun i meddelelsesområde"
     };
 
-    public static readonly Dictionary<string, string> ColumnEnglish = new() { ["Post"] = "Item", ["Udbyder"] = "Provider", ["Metode"] = "Method", ["Beløb"] = "Amount", [ExpiryColumn] = "Expires" };
+    public static readonly Dictionary<string, string> ColumnEnglish = new() { ["Post"] = "Item", ["Udbyder"] = "Provider", ["Metode"] = "Method", ["Beløb"] = "Amount", ["Noter"] = "Notes", [ExpiryColumn] = "Expires" };
 
     private static readonly Dictionary<string, string> English = new()
     {
@@ -911,6 +913,9 @@ public class BudgetForm : Form
         if (column == ExpiryColumn && ExpiryDateUtils.TryParse(value, out var expiryDate))
             return ExpiryDateUtils.Format(expiryDate);
 
+        if (column == "Noter")
+            return NotesRichTextBox.GetPlainText(value);
+
         return value;
     }
 
@@ -1362,7 +1367,28 @@ public class ItemForm : Form
             }
             else
             {
-                if (col == "Udløber")
+                if (col == "Noter")
+                {
+                    var notes = new NotesRichTextBox(language)
+                    {
+                        Width = 420,
+                        Height = 150,
+                        MinimumSize = new Size(420, 100),
+                        RtfContent = initial?.GetValueOrDefault(col, "") ?? ""
+                    };
+                    notes.EditorSizeChanged += (_, _) =>
+                    {
+                        int wantedHeight = Math.Clamp(notes.ContentHeight + 12, 100, 500);
+                        if (notes.Height != wantedHeight)
+                        {
+                            notes.Height = wantedHeight;
+                            PerformLayout();
+                        }
+                    };
+                    layout.Controls.Add(notes, 1, row);
+                    controls[col] = notes;
+                }
+                else if (col == "Udløber")
                 {
                     var p = new FlowLayoutPanel { AutoSize = true };
                     var tb = new TextBox { Width = 160, Text = initial?.GetValueOrDefault(col, "") ?? "" };
@@ -1415,7 +1441,13 @@ public class ItemForm : Form
     private void OnSave(List<string> columns, string language)
     {
         var d = new Dictionary<string, string>();
-        foreach (var col in columns) d[col] = controls[col] is TextBox tb ? tb.Text.Trim() : (string?)methodCombo.SelectedItem ?? "";
+        foreach (var col in columns)
+            d[col] = controls[col] switch
+            {
+                NotesRichTextBox notes => notes.RtfContent,
+                TextBox tb => tb.Text.Trim(),
+                _ => (string?)methodCombo.SelectedItem ?? ""
+            };
         if (string.IsNullOrWhiteSpace(d.GetValueOrDefault("Post"))) { MessageBox.Show("'Post' må ikke være tom.", "Fejl"); return; }
         if (string.IsNullOrWhiteSpace(d.GetValueOrDefault("Udbyder"))) { MessageBox.Show("'Udbyder' må ikke være tom.", "Fejl"); return; }
         if (!int.TryParse(d.GetValueOrDefault("Beløb", "").Replace(".", "").Replace(" ", ""), out var amt)) { MessageBox.Show("'Beløb' skal være et helt tal i kroner uden decimaler.", "Fejl"); return; }
@@ -1427,6 +1459,130 @@ public class ItemForm : Form
             d["Udløber"] = ExpiryDateUtils.Format(parsedExpiry);
         }
         Result = d; DialogResult = DialogResult.OK; Close();
+    }
+}
+
+public sealed class NotesRichTextBox : RichTextBox
+{
+    private static readonly Regex RtfLinkRegex = new("\\\\field\\s*\\{\\\\\\*\\\\fldinst\\s+HYPERLINK\\s+\\\"(?<url>[^\\\"]+)\\\"\\s*\\}\\s*\\{\\\\fldrslt\\s+(?<text>.*?)\\}", RegexOptions.Compiled | RegexOptions.Singleline);
+    private readonly string language;
+    private string? contextUrl;
+    private string? contextText;
+
+    public event EventHandler? EditorSizeChanged;
+    public int ContentHeight { get; private set; } = 100;
+
+    public NotesRichTextBox(string language)
+    {
+        this.language = language;
+        DetectUrls = true;
+        AutoWordSelection = false;
+        ScrollBars = RichTextBoxScrollBars.Vertical;
+        EnableAutoDragDrop = false;
+        AcceptsTab = true;
+        LinkClicked += (_, e) => OpenLink(e.LinkText);
+        ContentsResized += (_, e) =>
+        {
+            ContentHeight = Math.Max(100, e.NewRectangle.Height);
+            EditorSizeChanged?.Invoke(this, EventArgs.Empty);
+        };
+        MouseDown += OnEditorMouseDown;
+    }
+
+    public string RtfContent
+    {
+        get => Rtf;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                Clear();
+            else if (value.StartsWith(@"{\rtf", StringComparison.Ordinal))
+                Rtf = value;
+            else
+                Text = value; // Compatibility with notes saved by older versions.
+        }
+    }
+
+    public static string GetPlainText(string value)
+    {
+        if (!value.StartsWith(@"{\rtf", StringComparison.Ordinal))
+            return value;
+        using var box = new RichTextBox();
+        try { box.Rtf = value; return box.Text.Replace("\r\n", " ").Trim(); }
+        catch (ArgumentException) { return value; }
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.V) && Clipboard.ContainsText())
+        {
+            string pasted = Clipboard.GetText().Trim();
+            if (Uri.TryCreate(pasted, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                InsertLink(CreateLinkCaption(uri), uri.AbsoluteUri);
+                return true;
+            }
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private static string CreateLinkCaption(Uri uri)
+    {
+        string path = Uri.UnescapeDataString(uri.AbsolutePath).Trim('/');
+        string lastPart = path.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
+        return string.IsNullOrWhiteSpace(lastPart) ? uri.Host : $"{uri.Host} – {lastPart.Replace('-', ' ').Replace('_', ' ')}";
+    }
+
+    private void InsertLink(string caption, string url)
+    {
+        static string Escape(string value) => value.Replace("\\", "\\\\").Replace("{", "\\{").Replace("}", "\\}").Replace("\"", "\\\"");
+        string fragment = "{\\rtf1\\ansi{\\field{\\*\\fldinst HYPERLINK \\\"" + Escape(url) + "\\\"}{\\fldrslt " + Escape(caption) + "}}}";
+        SelectedRtf = fragment;
+        SelectionStart = Math.Min(TextLength, SelectionStart + caption.Length);
+    }
+
+    private void OnEditorMouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Right)
+            return;
+
+        int position = GetCharIndexFromPosition(e.Location);
+        (contextText, contextUrl) = FindLinkAt(position);
+        if (contextUrl is null)
+            return;
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(language == "en" ? "Open link" : "Åbn link", null, (_, _) => OpenLink(contextUrl));
+        menu.Items.Add(language == "en" ? "Copy full link" : "Kopier hele linket", null, (_, _) => Clipboard.SetText(contextUrl));
+        menu.Items.Add(language == "en" ? "Remove link" : "Fjern link", null, (_, _) => RemoveContextLink());
+        menu.Show(this, e.Location);
+    }
+
+    private (string? Text, string? Url) FindLinkAt(int position)
+    {
+        foreach (Match match in RtfLinkRegex.Matches(Rtf))
+        {
+            string display = Regex.Replace(match.Groups["text"].Value, @"\\[a-z]+\d* ?|[{}]", "");
+            int start = Text.IndexOf(display, StringComparison.Ordinal);
+            if (start >= 0 && position >= start && position <= start + display.Length)
+                return (display, match.Groups["url"].Value.Replace(@"\\", "\\"));
+        }
+        return (null, null);
+    }
+
+    private void RemoveContextLink()
+    {
+        if (contextText is null) return;
+        int start = Text.IndexOf(contextText, StringComparison.Ordinal);
+        if (start < 0) return;
+        Select(start, contextText.Length);
+        SelectedText = contextText;
+    }
+
+    private static void OpenLink(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return;
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 }
 

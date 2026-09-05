@@ -8,6 +8,8 @@ En simpel budget-app i klassisk desktop-stil bygget i **C# (WinForms)**.
 - Metode-valg: **Mastercard**, **Betalingsservice**, **PayPal**, **Bankoverførsel**
 - Metode-valg inkluderer også **Andet**, hvor du selv kan skrive en metode
 - Tilføj, rediger og slet poster
+- Skriv formaterede noter med klikbare links; indsatte webadresser vises med en læsbar tekst og har genveje til at åbne, kopiere eller fjerne linket
+- Indsæt billeder direkte i noter og tilpas dem med Rich Text-editorens håndtag; notefeltet og dialogen følger indholdets højde
 - Klik på kolonneoverskrifter for at sortere stigende/faldende efter den kolonne
 - Beløb vises i danske kroner uden decimaler (fx `1.250 kr`)
 - Stor **I alt**-visning nederst
