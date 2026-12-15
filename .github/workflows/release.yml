@@ -1,0 +1,32 @@
+name: Udgiv Budget
+on:
+  push:
+    branches: [main]
+    paths:
+      - Budget.csproj
+      - .github/workflows/release.yml
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet publish Budget.csproj -c Release -r win-x64 -o dist
+      - name: Udgiv den angivne projektversion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(dotnet msbuild Budget.csproj -getProperty:Version)
+          tag="v$version"
+          test -s dist/budget.exe
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true || exit 0
+            gh release upload "$tag" dist/budget.exe
+            gh release edit "$tag" --target "$GITHUB_SHA" --draft=false
+          else
+            gh release create "$tag" dist/budget.exe --target "$GITHUB_SHA" --title "Budget $version" --generate-notes
+          fi
