@@ -1677,8 +1677,10 @@ public static class AppIconLoader
 
     public static Icon? LoadIcon()
     {
-        var iconPath = Path.Combine(AppContext.BaseDirectory, IconFileName);
-        return File.Exists(iconPath) ? new Icon(iconPath) : null;
+        using var stream = typeof(AppIconLoader).Assembly.GetManifestResourceStream(IconFileName);
+        if (stream is null) return null;
+        using var source = new Icon(stream);
+        return (Icon)source.Clone();
     }
 }
 
@@ -1688,8 +1690,10 @@ public static class MenuIconLoader
 
     public static Image? LoadImage()
     {
-        var imagePath = Path.Combine(AppContext.BaseDirectory, ImageFileName);
-        return File.Exists(imagePath) ? Image.FromFile(imagePath) : null;
+        using var stream = typeof(MenuIconLoader).Assembly.GetManifestResourceStream(ImageFileName);
+        if (stream is null) return null;
+        using var source = new Bitmap(stream);
+        return new Bitmap(source);
     }
 }
 

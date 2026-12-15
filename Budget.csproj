@@ -7,17 +7,20 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Budget</AssemblyName>
     <UseAppHost>true</UseAppHost>
-    <ApplicationIcon Condition="Exists('ikon.ico')">ikon.ico</ApplicationIcon>
+    <ApplicationIcon>Assets/ikon.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <AssemblyName>budget</AssemblyName>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="ikon.ico" Condition="Exists('ikon.ico')">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </Content>
-    <Content Include="menu.png" Condition="Exists('menu.png')">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </Content>
+    <EmbeddedResource Include="Assets/ikon.ico" LogicalName="ikon.ico" />
+    <EmbeddedResource Include="Assets/menu.png" LogicalName="menu.png" />
   </ItemGroup>
 </Project>
