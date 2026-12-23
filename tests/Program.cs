@@ -39,7 +39,7 @@ internal static class RegressionTests
     }
 
     private static object? Invoke(BudgetForm form, string name, params object?[] args) =>
-        typeof(BudgetForm).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, args);
+        typeof(BudgetForm).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!.Invoke(form, args);
 
     private static T Field<T>(BudgetForm form, string name) =>
         (T)typeof(BudgetForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
