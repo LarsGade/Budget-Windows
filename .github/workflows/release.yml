@@ -5,10 +5,29 @@ on:
     paths:
       - Budget.csproj
       - .github/workflows/release.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - Budget.csproj
+      - Program.cs
+      - tests/**
+      - .github/workflows/release.yml
 permissions:
-  contents: write
+  contents: read
 jobs:
+  regression:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --project tests/Budget.RegressionTests.csproj -c Release
   release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: regression
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
