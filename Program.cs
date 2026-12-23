@@ -72,16 +72,24 @@ public class BudgetForm : Form
     private Panel? noBudgetPanel;
     private Button? noBudgetButton;
     private string? currentBudgetPath;
+    private readonly string budgetDirectory;
+    private readonly Action<string>? loadErrorReporter;
     private List<string> budgetFiles = [];
 
     private bool HasBudget => !string.IsNullOrWhiteSpace(currentBudgetPath);
-    private string LegacyDataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_data.json");
-    private string BudgetIndexFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget", "budget_index.json");
+    private string LegacyDataFile => Path.Combine(budgetDirectory, "budget_data.json");
+    private string BudgetIndexFile => Path.Combine(budgetDirectory, "budget_index.json");
     private string CacheDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Budget", "Cache");
     private string TempCacheDirectory => Path.Combine(Path.GetTempPath(), "Budget");
 
-    public BudgetForm()
+    public BudgetForm() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Budget"), null)
     {
+    }
+
+    internal BudgetForm(string budgetDirectory, Action<string>? loadErrorReporter)
+    {
+        this.budgetDirectory = budgetDirectory;
+        this.loadErrorReporter = loadErrorReporter;
         Text = "Budget";
         Icon = AppIconLoader.LoadIcon();
         ShowIcon = Icon is not null;
@@ -953,25 +961,7 @@ public class BudgetForm : Form
         if (ofd.ShowDialog(this) != DialogResult.OK)
             return;
 
-        try
-        {
-            var store = JsonSerializer.Deserialize<Store>(File.ReadAllText(ofd.FileName), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (store is null)
-                throw new InvalidDataException("Filen indeholder ikke gyldige budgetdata.");
-
-            currentBudgetPath = ofd.FileName;
-            if (!budgetFiles.Contains(currentBudgetPath, StringComparer.OrdinalIgnoreCase))
-                budgetFiles.Add(currentBudgetPath);
-            ApplyLoadedStore(store);
-            SaveBudgetIndex();
-            ApplyLanguage();
-            ApplyTheme();
-            RefreshGrid();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Kunne ikke åbne budgettet: {ex.Message}", "Fejl", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        OpenBudget(ofd.FileName);
     }
 
     private void RebuildAllBudgetsMenu()
@@ -1000,15 +990,16 @@ public class BudgetForm : Form
 
     private void OpenBudget(string path)
     {
-        if (!File.Exists(path))
+        if (!TryLoadBudgetFromPath(path))
         {
-            budgetFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-            SaveBudgetIndex();
+            // A failed reopen of the active file removes its editable view.
+            if (!HasBudget)
+                RefreshGrid();
             return;
         }
 
-        currentBudgetPath = path;
-        LoadBudgetFromPath(path);
+        if (!budgetFiles.Contains(path, StringComparer.OrdinalIgnoreCase))
+            budgetFiles.Add(path);
         SaveBudgetIndex();
         ApplyLanguage();
         ApplyTheme();
@@ -1023,13 +1014,7 @@ public class BudgetForm : Form
 
         budgetFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
         if (isCurrentBudget)
-        {
-            currentBudgetPath = null;
-            columns = [..DefaultColumns];
-            items = [];
-            sortColumn = "Post";
-            sortDesc = false;
-        }
+            DeactivateBudget();
 
         SaveBudgetIndex();
         RefreshGrid();
@@ -1046,14 +1031,10 @@ public class BudgetForm : Form
 
         if (string.Equals(currentBudgetPath, path, StringComparison.OrdinalIgnoreCase))
         {
-            currentBudgetPath = budgetFiles.FirstOrDefault(File.Exists);
-            if (HasBudget)
-                LoadBudgetFromPath(currentBudgetPath!);
-            else
-            {
-                columns = [..DefaultColumns];
-                items = [];
-            }
+            DeactivateBudget();
+            var nextPath = budgetFiles.FirstOrDefault(File.Exists);
+            if (nextPath is not null)
+                TryLoadBudgetFromPath(nextPath);
         }
 
         SaveBudgetIndex();
@@ -1183,7 +1164,8 @@ public class BudgetForm : Form
     private void SaveLocalData()
     {
         saveTimer.Stop();
-        saveTimer.Start();
+        if (HasBudget)
+            saveTimer.Start();
     }
 
     private void SaveLocalDataImmediately()
@@ -1213,28 +1195,90 @@ public class BudgetForm : Form
             SaveBudgetIndex();
         }
 
-        if (!HasBudget)
-        {
-            columns = [..DefaultColumns];
-            items = [];
-            return;
-        }
-
-        LoadBudgetFromPath(currentBudgetPath!);
+        // The index identifies a candidate, not an already loaded budget.
+        var candidate = currentBudgetPath;
+        DeactivateBudget();
+        if (candidate is not null)
+            TryLoadBudgetFromPath(candidate);
     }
 
-    private void LoadBudgetFromPath(string path)
+    private void DeactivateBudget()
     {
+        saveTimer.Stop();
+        currentBudgetPath = null;
+        columns = [..DefaultColumns];
+        items = [];
+        sortColumn = "Post";
+        sortDesc = false;
+    }
+
+    private void ReportBudgetLoadError(string path, Exception ex)
+    {
+        var message = language == "en"
+            ? $"Could not open the budget '{Path.GetFileName(path)}'. The file has not been overwritten.\n{ex.Message}"
+            : $"Kunne ikke åbne budgettet '{Path.GetFileName(path)}'. Filen er ikke blevet overskrevet.\n{ex.Message}";
+        if (loadErrorReporter is not null)
+            loadErrorReporter(message);
+        else
+            MessageBox.Show(message, language == "en" ? "Error" : "Fejl", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    private bool TryLoadBudgetFromPath(string path)
+    {
+        var reopeningActiveFile = string.Equals(currentBudgetPath, path, StringComparison.OrdinalIgnoreCase);
+        Store store;
         try
         {
-            var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (s != null)
-                ApplyLoadedStore(s);
+            // Parse before activating the target; an unreadable file must never
+            // become the destination of autosave or the save on exit.
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.EnumerateObject().Any(p =>
+                    p.Name.Equals(nameof(Store.Items), StringComparison.OrdinalIgnoreCase) &&
+                    p.Value.ValueKind == JsonValueKind.Array))
+                throw new InvalidDataException("Filen indeholder ikke gyldige budgetdata.");
+
+            store = document.RootElement.Deserialize<Store>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new InvalidDataException("Filen indeholder ikke gyldige budgetdata.");
+            if (store.Items is null)
+                throw new InvalidDataException("Filen indeholder ikke gyldige budgetdata.");
         }
-        catch
+        catch (Exception ex)
         {
-            columns = [..DefaultColumns];
-            items = [];
+            // Preserve a different, successfully loaded budget, but protect the
+            // active file itself if a reload of it fails.
+            if (reopeningActiveFile)
+                DeactivateBudget();
+            ReportBudgetLoadError(path, ex);
+            return false;
+        }
+
+        // Flush edits to the previous valid budget before switching paths.
+        if (HasBudget && !reopeningActiveFile && saveTimer.Enabled)
+        {
+            try
+            {
+                SaveLocalDataImmediately();
+            }
+            catch (Exception ex)
+            {
+                ReportBudgetLoadError(path, ex);
+                return false;
+            }
+        }
+
+        DeactivateBudget();
+        try
+        {
+            ApplyLoadedStore(store);
+            currentBudgetPath = path;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DeactivateBudget();
+            ReportBudgetLoadError(path, ex);
+            return false;
         }
     }
 

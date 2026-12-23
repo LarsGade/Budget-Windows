@@ -9,7 +9,7 @@
     <UseAppHost>true</UseAppHost>
     <ApplicationIcon>Assets/ikon.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
     <AssemblyName>budget</AssemblyName>
@@ -19,6 +19,10 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <InternalsVisibleTo Include="Budget.RegressionTests" />
+  </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets/ikon.ico" LogicalName="ikon.ico" />
     <EmbeddedResource Include="Assets/menu.png" LogicalName="menu.png" />
